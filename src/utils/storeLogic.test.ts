@@ -64,7 +64,48 @@ test('calculateChangeDue handles exact payment, valid bill, and insufficient bil
   assert.ok(low.error && low.error.includes('$28.900'));
 });
 
-test('validateCheckoutForm enforces Santiago Metro station, schedule, and cash bill for cash orders', () => {
+test('validateCheckoutForm enforces Metro delivery station and schedule for both transfer and cash, and cash bill only for cash', () => {
+  const invalidTransfer = validateCheckoutForm(
+    {
+      customerName: 'Camila Rojas',
+      customerPhone: '+56 9 8123 4567',
+      customerEmail: 'camila@example.com',
+      paymentMethod: 'transferencia',
+      metroStation: '',
+      deliveryDate: '',
+      deliveryTime: '',
+      deliveryNotes: '',
+      exactPayment: true,
+      cashBillAmountClp: 0,
+    },
+    28900,
+    1,
+  );
+  assert.equal(invalidTransfer.valid, false);
+  assert.ok(invalidTransfer.errors.metroStation);
+  assert.ok(invalidTransfer.errors.deliveryDate);
+  assert.ok(invalidTransfer.errors.deliveryTime);
+  assert.equal(invalidTransfer.errors.cashBillAmountClp, undefined);
+
+  const validTransfer = validateCheckoutForm(
+    {
+      customerName: 'Camila Rojas',
+      customerPhone: '+56 9 8123 4567',
+      customerEmail: 'camila@example.com',
+      paymentMethod: 'transferencia',
+      metroStation: 'Metro Los Leones, salida Providencia',
+      deliveryDate: '2026-12-08',
+      deliveryTime: '17:00 - 18:00',
+      deliveryNotes: '',
+      exactPayment: true,
+      cashBillAmountClp: 0,
+    },
+    28900,
+    1,
+  );
+  assert.equal(validTransfer.valid, true);
+  assert.equal(validTransfer.changeDueClp, 0);
+
   const invalidCash = validateCheckoutForm(
     {
       customerName: 'Camila Rojas',
@@ -107,7 +148,31 @@ test('validateCheckoutForm enforces Santiago Metro station, schedule, and cash b
   assert.equal(validCash.changeDueClp, 11100);
 });
 
-test('buildWhatsAppOrderMessage and buildWhatsAppUrl include Metro station and change details', () => {
+test('buildWhatsAppOrderMessage and buildWhatsAppUrl include Metro delivery details for both transfer and cash', () => {
+  const transferMsg = buildWhatsAppOrderMessage(
+    {
+      orderNumber: 'FIO-4020',
+      customerName: 'Camila Rojas',
+      customerPhone: '+56 9 8123 4567',
+      items: [{ productId: 'p1', title: 'Top Asimétrico Drapeado', sku: 'FIO-TP-001', priceClp: 28900, quantity: 1 }],
+      subtotalClp: 28900,
+      discountClp: 0,
+      totalClp: 28900,
+      paymentMethod: 'transferencia',
+      metroStation: 'Metro Baquedano, salida Bustamante',
+      deliveryDate: '2026-12-08',
+      deliveryTime: '17:00 - 18:00',
+      deliveryNotes: '',
+      exactPayment: true,
+      cashBillAmountClp: 0,
+      changeDueClp: 0,
+    },
+    { storeName: 'FioStyle.cl' },
+  );
+  assert.ok(transferMsg.includes('Transferencia bancaria'));
+  assert.ok(transferMsg.includes('Metro Baquedano, salida Bustamante'));
+  assert.ok(transferMsg.includes('17:00 - 18:00'));
+
   const msg = buildWhatsAppOrderMessage(
     {
       orderNumber: 'FIO-4021',

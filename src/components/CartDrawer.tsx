@@ -12,7 +12,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { DELIVERY_TIME_SLOTS, SANTIAGO_METRO_LINES } from '../data/metroSantiago';
+import { DELIVERY_TIME_SLOTS } from '../data/metroSantiago';
 import type {
   CartItem,
   CheckoutFormInput,
@@ -22,13 +22,11 @@ import type {
   UserProfile,
 } from '../types/store';
 import {
-  buildQuickCartWhatsAppMessage,
   buildWhatsAppOrderMessage,
   buildWhatsAppUrl,
   calculateCartTotals,
   calculateChangeDue,
   formatClp,
-  formatWhatsAppDisplayNumber,
   generateOrderNumber,
   getCartItemKey,
   validateCheckoutForm,
@@ -92,7 +90,7 @@ export function CartDrawer({
     customerPhone: '',
     customerEmail: '',
     paymentMethod: 'transferencia',
-    metroStation: 'L1 · Los Leones',
+    metroStation: '',
     deliveryDate: getDefaultDeliveryDate(),
     deliveryTime: '17:00 - 18:00',
     deliveryNotes: '',
@@ -107,7 +105,7 @@ export function CartDrawer({
         customerName: prev.customerName || userProfile.displayName || '',
         customerPhone: prev.customerPhone || userProfile.phone || '',
         customerEmail: prev.customerEmail || userProfile.email || '',
-        metroStation: userProfile.preferredMetroStation || prev.metroStation,
+        metroStation: prev.metroStation || userProfile.preferredMetroStation || '',
       }));
     }
   }, [userProfile]);
@@ -116,28 +114,6 @@ export function CartDrawer({
   const totals = useMemo(
     () => calculateCartTotals(items, discountPercent, 0),
     [items, discountPercent],
-  );
-
-  const whatsappDisplay = useMemo(
-    () => formatWhatsAppDisplayNumber(storeConfig.whatsappNumber),
-    [storeConfig.whatsappNumber],
-  );
-
-  const quickCartWhatsappMessage = useMemo(
-    () =>
-      buildQuickCartWhatsAppMessage(
-        items,
-        totals,
-        storeConfig,
-        customerTier?.title,
-        userProfile?.displayName,
-      ),
-    [items, totals, storeConfig, customerTier?.title, userProfile?.displayName],
-  );
-
-  const quickCartWhatsappUrl = useMemo(
-    () => buildWhatsAppUrl(storeConfig.whatsappNumber, quickCartWhatsappMessage),
-    [storeConfig.whatsappNumber, quickCartWhatsappMessage],
   );
 
   const liveChange = useMemo(
@@ -184,9 +160,9 @@ export function CartDrawer({
       discountClp: totals.discountClp,
       totalClp: totals.totalClp,
       paymentMethod: form.paymentMethod,
-      metroStation: form.paymentMethod === 'efectivo' ? form.metroStation : '',
-      deliveryDate: form.paymentMethod === 'efectivo' ? form.deliveryDate : '',
-      deliveryTime: form.paymentMethod === 'efectivo' ? form.deliveryTime : '',
+      metroStation: form.metroStation.trim(),
+      deliveryDate: form.deliveryDate,
+      deliveryTime: form.deliveryTime,
       deliveryNotes: form.deliveryNotes.trim(),
       exactPayment: form.paymentMethod === 'efectivo' ? form.exactPayment : true,
       cashBillAmountClp:
@@ -289,7 +265,7 @@ export function CartDrawer({
                 )}
                 <h2 className="font-serif text-2xl font-medium text-ink">
                   {step === 'cart' && `Tu bolsa (${totals.itemCount})`}
-                  {step === 'checkout' && 'Coordinar pago por WhatsApp'}
+                  {step === 'checkout' && 'Información de pago y entrega'}
                   {step === 'confirmed' && 'Pedido listo para WhatsApp'}
                 </h2>
               </div>
@@ -509,7 +485,7 @@ export function CartDrawer({
                             : 'text-muted hover:text-ink'
                         }`}
                       >
-                        Efectivo (Metro Stgo.)
+                        Efectivo
                       </button>
                     </div>
 
@@ -521,183 +497,183 @@ export function CartDrawer({
                         <p>{storeConfig.bankTransferInstructions}</p>
                       </div>
                     ) : (
-                      <div className="space-y-4 p-4 bg-canvas border border-line">
-                        <div>
-                          <label
-                            htmlFor="checkout-metro"
-                            className="block text-xs font-medium text-ink mb-1.5"
-                          >
-                            Estación de Metro de Santiago (lugar de entrega)
-                          </label>
-                          <select
-                            id="checkout-metro"
-                            value={form.metroStation}
-                            onChange={(e) => {
-                              setForm({ ...form, metroStation: e.target.value });
-                              clearFieldError('metroStation');
+                      <div className="space-y-3 p-4 bg-canvas border border-line">
+                        <span className="block text-xs font-medium text-ink">
+                          ¿Pagas con monto exacto o necesitas vuelto?
+                        </span>
+                        <div className="grid grid-cols-2 gap-2 p-1 bg-surface">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setForm({ ...form, exactPayment: true, cashBillAmountClp: 0 });
+                              clearFieldError('cashBillAmountClp');
                             }}
-                            className="w-full px-3.5 py-2.5 text-sm bg-card text-ink border border-input focus:outline-none focus:border-primary"
+                            className={`py-2 px-3 text-xs font-medium transition-colors cursor-pointer ${
+                              form.exactPayment
+                                ? 'bg-card text-ink shadow-xs'
+                                : 'text-muted hover:text-ink'
+                            }`}
                           >
-                            <option value="">Selecciona una estación...</option>
-                            {SANTIAGO_METRO_LINES.map((group) => (
-                              <optgroup key={group.line} label={group.line}>
-                                {group.stations.map((station) => (
-                                  <option key={station} value={station}>
-                                    {station}
-                                  </option>
-                                ))}
-                              </optgroup>
-                            ))}
-                          </select>
-                          {formErrors.metroStation && (
-                            <p className="text-xs text-error mt-1">{formErrors.metroStation}</p>
-                          )}
+                            Pago exacto
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setForm({ ...form, exactPayment: false });
+                              clearFieldError('cashBillAmountClp');
+                            }}
+                            className={`py-2 px-3 text-xs font-medium transition-colors cursor-pointer ${
+                              !form.exactPayment
+                                ? 'bg-card text-ink shadow-xs'
+                                : 'text-muted hover:text-ink'
+                            }`}
+                          >
+                            Necesito vuelto
+                          </button>
                         </div>
 
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {!form.exactPayment && (
                           <div>
                             <label
-                              htmlFor="checkout-date"
-                              className="block text-xs font-medium text-ink mb-1.5"
+                              htmlFor="checkout-bill"
+                              className="block text-xs text-muted mb-1"
                             >
-                              Fecha de entrega
+                              ¿Con qué monto en efectivo pagas? (CLP)
                             </label>
                             <input
-                              id="checkout-date"
-                              type="date"
-                              value={form.deliveryDate}
+                              id="checkout-bill"
+                              type="number"
+                              min={0}
+                              step={1000}
+                              value={form.cashBillAmountClp || ''}
                               onChange={(e) => {
-                                setForm({ ...form, deliveryDate: e.target.value });
-                                clearFieldError('deliveryDate');
+                                setForm({
+                                  ...form,
+                                  cashBillAmountClp: Number(e.target.value) || 0,
+                                });
+                                clearFieldError('cashBillAmountClp');
                               }}
-                              className="w-full px-3.5 py-2.5 text-sm bg-card text-ink border border-input focus:outline-none focus:border-primary"
+                              placeholder={`Ej. ${Math.ceil(totals.totalClp / 10000) * 10000}`}
+                              className="w-full px-3.5 py-2.5 text-sm font-mono tabular-nums bg-card text-ink placeholder:text-subtle border border-input focus:outline-none focus:border-primary"
                             />
-                            {formErrors.deliveryDate && (
-                              <p className="text-xs text-error mt-1">{formErrors.deliveryDate}</p>
+                            {formErrors.cashBillAmountClp ? (
+                              <p className="text-xs text-error mt-1">
+                                {formErrors.cashBillAmountClp}
+                              </p>
+                            ) : liveChange.error ? (
+                              <p className="text-xs text-warning mt-1">{liveChange.error}</p>
+                            ) : (
+                              <p className="text-xs text-accent-ink font-medium mt-1.5 font-mono tabular-nums">
+                                Vuelto preparado a entregar: {formatClp(liveChange.changeDueClp)}
+                              </p>
                             )}
                           </div>
-
-                          <div>
-                            <label
-                              htmlFor="checkout-time"
-                              className="block text-xs font-medium text-ink mb-1.5"
-                            >
-                              Hora programada
-                            </label>
-                            <select
-                              id="checkout-time"
-                              value={form.deliveryTime}
-                              onChange={(e) => {
-                                setForm({ ...form, deliveryTime: e.target.value });
-                                clearFieldError('deliveryTime');
-                              }}
-                              className="w-full px-3.5 py-2.5 text-sm bg-card text-ink border border-input focus:outline-none focus:border-primary"
-                            >
-                              {DELIVERY_TIME_SLOTS.map((slot) => (
-                                <option key={slot} value={slot}>
-                                  {slot} hrs
-                                </option>
-                              ))}
-                            </select>
-                            {formErrors.deliveryTime && (
-                              <p className="text-xs text-error mt-1">{formErrors.deliveryTime}</p>
-                            )}
-                          </div>
-                        </div>
-
-                        <div>
-                          <label
-                            htmlFor="checkout-notes"
-                            className="block text-xs font-medium text-ink mb-1.5"
-                          >
-                            Punto de encuentro cercano (opcional)
-                          </label>
-                          <input
-                            id="checkout-notes"
-                            type="text"
-                            value={form.deliveryNotes}
-                            onChange={(e) => setForm({ ...form, deliveryNotes: e.target.value })}
-                            placeholder="Ej. Cambio de andén o salida Providencia"
-                            className="w-full px-3.5 py-2.5 text-sm bg-card text-ink placeholder:text-subtle border border-input focus:outline-none focus:border-primary"
-                          />
-                        </div>
-
-                        {/* Exact vs Needs Change */}
-                        <div className="border-t border-line pt-4 space-y-3">
-                          <span className="block text-xs font-medium text-ink">
-                            ¿Pagas con monto exacto o necesitas vuelto?
-                          </span>
-                          <div className="grid grid-cols-2 gap-2 p-1 bg-surface">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setForm({ ...form, exactPayment: true, cashBillAmountClp: 0 });
-                                clearFieldError('cashBillAmountClp');
-                              }}
-                              className={`py-2 px-3 text-xs font-medium transition-colors cursor-pointer ${
-                                form.exactPayment
-                                  ? 'bg-card text-ink shadow-xs'
-                                  : 'text-muted hover:text-ink'
-                              }`}
-                            >
-                              Pago exacto
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setForm({ ...form, exactPayment: false });
-                                clearFieldError('cashBillAmountClp');
-                              }}
-                              className={`py-2 px-3 text-xs font-medium transition-colors cursor-pointer ${
-                                !form.exactPayment
-                                  ? 'bg-card text-ink shadow-xs'
-                                  : 'text-muted hover:text-ink'
-                              }`}
-                            >
-                              Necesito vuelto
-                            </button>
-                          </div>
-
-                          {!form.exactPayment && (
-                            <div>
-                              <label
-                                htmlFor="checkout-bill"
-                                className="block text-xs text-muted mb-1"
-                              >
-                                ¿Con qué monto en efectivo pagas? (CLP)
-                              </label>
-                              <input
-                                id="checkout-bill"
-                                type="number"
-                                min={0}
-                                step={1000}
-                                value={form.cashBillAmountClp || ''}
-                                onChange={(e) => {
-                                  setForm({
-                                    ...form,
-                                    cashBillAmountClp: Number(e.target.value) || 0,
-                                  });
-                                  clearFieldError('cashBillAmountClp');
-                                }}
-                                placeholder={`Ej. ${Math.ceil(totals.totalClp / 10000) * 10000}`}
-                                className="w-full px-3.5 py-2.5 text-sm font-mono tabular-nums bg-card text-ink placeholder:text-subtle border border-input focus:outline-none focus:border-primary"
-                              />
-                              {formErrors.cashBillAmountClp ? (
-                                <p className="text-xs text-error mt-1">
-                                  {formErrors.cashBillAmountClp}
-                                </p>
-                              ) : liveChange.error ? (
-                                <p className="text-xs text-warning mt-1">{liveChange.error}</p>
-                              ) : (
-                                <p className="text-xs text-accent-ink font-medium mt-1.5 font-mono tabular-nums">
-                                  Vuelto preparado a entregar: {formatClp(liveChange.changeDueClp)}
-                                </p>
-                              )}
-                            </div>
-                          )}
-                        </div>
+                        )}
                       </div>
                     )}
+                  </div>
+
+                  {/* Delivery Details near Metro (Transfer & Cash) */}
+                  <div className="border-t border-line-soft pt-5 space-y-4">
+                    <div>
+                      <h3 className="text-xs font-semibold text-ink">
+                        Coordinar entrega (cerca de estación de Metro)
+                      </h3>
+                      <p className="text-[11px] text-muted mt-0.5">
+                        Aplica tanto para pago por transferencia como en efectivo.
+                      </p>
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="checkout-metro"
+                        className="block text-xs text-muted mb-1"
+                      >
+                        Estación de Metro o punto cercano
+                      </label>
+                      <input
+                        id="checkout-metro"
+                        type="text"
+                        value={form.metroStation}
+                        onChange={(e) => {
+                          setForm({ ...form, metroStation: e.target.value });
+                          clearFieldError('metroStation');
+                        }}
+                        placeholder="Ej. Metro Los Leones, salida Nueva Providencia"
+                        className="w-full px-3.5 py-2.5 text-sm bg-card text-ink placeholder:text-subtle border border-input focus:outline-none focus:border-primary"
+                      />
+                      {formErrors.metroStation && (
+                        <p className="text-xs text-error mt-1">{formErrors.metroStation}</p>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label
+                          htmlFor="checkout-date"
+                          className="block text-xs text-muted mb-1"
+                        >
+                          Fecha de entrega
+                        </label>
+                        <input
+                          id="checkout-date"
+                          type="date"
+                          value={form.deliveryDate}
+                          onChange={(e) => {
+                            setForm({ ...form, deliveryDate: e.target.value });
+                            clearFieldError('deliveryDate');
+                          }}
+                          className="w-full px-3.5 py-2.5 text-sm bg-card text-ink border border-input focus:outline-none focus:border-primary"
+                        />
+                        {formErrors.deliveryDate && (
+                          <p className="text-xs text-error mt-1">{formErrors.deliveryDate}</p>
+                        )}
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="checkout-time"
+                          className="block text-xs text-muted mb-1"
+                        >
+                          Hora programada
+                        </label>
+                        <select
+                          id="checkout-time"
+                          value={form.deliveryTime}
+                          onChange={(e) => {
+                            setForm({ ...form, deliveryTime: e.target.value });
+                            clearFieldError('deliveryTime');
+                          }}
+                          className="w-full px-3.5 py-2.5 text-sm bg-card text-ink border border-input focus:outline-none focus:border-primary"
+                        >
+                          {DELIVERY_TIME_SLOTS.map((slot) => (
+                            <option key={slot} value={slot}>
+                              {slot} hrs
+                            </option>
+                          ))}
+                        </select>
+                        {formErrors.deliveryTime && (
+                          <p className="text-xs text-error mt-1">{formErrors.deliveryTime}</p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="checkout-notes"
+                        className="block text-xs text-muted mb-1"
+                      >
+                        Referencia adicional (opcional)
+                      </label>
+                      <input
+                        id="checkout-notes"
+                        type="text"
+                        value={form.deliveryNotes}
+                        onChange={(e) => setForm({ ...form, deliveryNotes: e.target.value })}
+                        placeholder="Ej. Cambio de andén o referencia de salida"
+                        className="w-full px-3.5 py-2.5 text-sm bg-card text-ink placeholder:text-subtle border border-input focus:outline-none focus:border-primary"
+                      />
+                    </div>
                   </div>
                 </form>
               )}
@@ -712,11 +688,8 @@ export function CartDrawer({
                       </span>
                     </div>
                     <p className="text-xs text-ink-secondary leading-relaxed">
-                      Presiona el botón de WhatsApp para enviar este resumen directo a FioStyle.cl
-                      y confirmar tu{' '}
-                      {confirmedOrder.paymentMethod === 'transferencia'
-                        ? 'transferencia bancaria.'
-                        : 'entrega en Metro de Santiago.'}
+                      Si no se abrió automáticamente, presiona el botón de WhatsApp para enviar el
+                      resumen completo de tu pedido al chat de FioStyle.cl.
                     </p>
                   </div>
 
@@ -732,32 +705,34 @@ export function CartDrawer({
                       <span className="font-medium text-ink">
                         {confirmedOrder.paymentMethod === 'transferencia'
                           ? 'Transferencia bancaria'
-                          : 'Efectivo en entrega'}
+                          : 'Efectivo'}
                       </span>
                     </div>
+                    {confirmedOrder.metroStation && (
+                      <div className="flex justify-between gap-4">
+                        <span className="shrink-0">Entrega (Metro cercano)</span>
+                        <span className="font-medium text-ink text-right">
+                          {confirmedOrder.metroStation}
+                        </span>
+                      </div>
+                    )}
+                    {confirmedOrder.deliveryDate && (
+                      <div className="flex justify-between">
+                        <span>Fecha y horario</span>
+                        <span className="font-mono text-ink">
+                          {confirmedOrder.deliveryDate} · {confirmedOrder.deliveryTime}
+                        </span>
+                      </div>
+                    )}
                     {confirmedOrder.paymentMethod === 'efectivo' && (
-                      <>
-                        <div className="flex justify-between">
-                          <span>Estación Metro</span>
-                          <span className="font-medium text-ink">
-                            {confirmedOrder.metroStation}
-                          </span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span>Fecha y horario</span>
-                          <span className="font-mono text-ink">
-                            {confirmedOrder.deliveryDate} · {confirmedOrder.deliveryTime}
-                          </span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span>Efectivo</span>
-                          <span className="font-medium text-ink">
-                            {confirmedOrder.exactPayment
-                              ? 'Pago exacto'
-                              : `Vuelto: ${formatClp(confirmedOrder.changeDueClp)}`}
-                          </span>
-                        </div>
-                      </>
+                      <div className="flex justify-between">
+                        <span>Efectivo</span>
+                        <span className="font-medium text-ink">
+                          {confirmedOrder.exactPayment
+                            ? 'Pago exacto'
+                            : `Vuelto: ${formatClp(confirmedOrder.changeDueClp)}`}
+                        </span>
+                      </div>
                     )}
                   </div>
 
@@ -770,7 +745,7 @@ export function CartDrawer({
                       className="w-full py-3.5 px-5 bg-primary text-on-primary text-sm font-medium flex items-center justify-center gap-2 hover:bg-primary-hover transition-colors"
                     >
                       <MessageCircle className="w-4 h-4" />
-                      <span>Abrir WhatsApp ({whatsappDisplay})</span>
+                      <span>Ir al chat de WhatsApp</span>
                       <ExternalLink className="w-4 h-4" />
                     </a>
 
@@ -785,7 +760,7 @@ export function CartDrawer({
 
                     <div className="p-3.5 bg-canvas border border-line space-y-1.5">
                       <p className="text-[11px] font-medium text-muted">
-                        Vista previa del mensaje enviado a {whatsappDisplay}:
+                        Vista previa del mensaje para WhatsApp:
                       </p>
                       <pre className="whitespace-pre-wrap font-sans text-xs text-ink-secondary leading-relaxed">
                         {confirmedOrder.whatsappMessage}
@@ -818,33 +793,28 @@ export function CartDrawer({
 
                 {step === 'cart' ? (
                   <div className="space-y-2">
-                    <a
-                      href={quickCartWhatsappUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      data-testid="direct-whatsapp-checkout"
-                      className="w-full py-3.5 px-5 bg-primary text-on-primary text-sm font-medium flex items-center justify-center gap-2 hover:bg-primary-hover transition-colors"
-                    >
-                      <MessageCircle className="w-4 h-4" />
-                      <span>Comprar por WhatsApp ({whatsappDisplay})</span>
-                      <ExternalLink className="w-3.5 h-3.5" />
-                    </a>
                     <button
                       type="button"
+                      data-testid="proceed-to-checkout-btn"
                       onClick={() => setStep('checkout')}
-                      className="w-full py-2.5 px-4 bg-card border border-input text-xs font-medium text-ink hover:bg-surface transition-colors cursor-pointer"
+                      className="w-full py-3.5 px-5 bg-primary text-on-primary text-sm font-medium flex items-center justify-center gap-2 hover:bg-primary-hover transition-colors cursor-pointer"
                     >
-                      Elegir transferencia o entrega en Metro primero
+                      <MessageCircle className="w-4 h-4" />
+                      <span>Comprar por WhatsApp</span>
                     </button>
+                    <p className="text-[11px] text-center text-muted">
+                      Primero te pediremos tu medio de pago y punto de entrega.
+                    </p>
                   </div>
                 ) : (
                   <button
                     type="submit"
                     form="whatsapp-checkout-form"
                     disabled={submitting}
-                    className="w-full py-3.5 px-5 bg-primary text-on-primary text-sm font-medium hover:bg-primary-hover disabled:opacity-60 transition-colors cursor-pointer"
+                    className="w-full py-3.5 px-5 bg-primary text-on-primary text-sm font-medium flex items-center justify-center gap-2 hover:bg-primary-hover disabled:opacity-60 transition-colors cursor-pointer"
                   >
-                    {submitting ? 'Abriendo WhatsApp...' : `Confirmar y enviar por WhatsApp (${whatsappDisplay})`}
+                    <MessageCircle className="w-4 h-4" />
+                    <span>{submitting ? 'Abriendo WhatsApp...' : 'Confirmar y enviar por WhatsApp'}</span>
                   </button>
                 )}
               </div>

@@ -101,19 +101,19 @@ export function validateCheckoutForm(
     errors.customerPhone = 'Ingresa un teléfono de contacto válido (ej. +56 9 1234 5678).';
   }
 
+  if (!input.metroStation.trim()) {
+    errors.metroStation = 'Indica la estación de Metro o punto cercano para la entrega.';
+  }
+  if (!input.deliveryDate.trim()) {
+    errors.deliveryDate = 'Selecciona la fecha de entrega programada.';
+  }
+  if (!input.deliveryTime.trim()) {
+    errors.deliveryTime = 'Selecciona el bloque horario de entrega.';
+  }
+
   let changeDueClp = 0;
 
   if (input.paymentMethod === 'efectivo') {
-    if (!input.metroStation.trim()) {
-      errors.metroStation = 'Selecciona la estación de Metro de Santiago para la entrega.';
-    }
-    if (!input.deliveryDate.trim()) {
-      errors.deliveryDate = 'Selecciona la fecha de entrega programada.';
-    }
-    if (!input.deliveryTime.trim()) {
-      errors.deliveryTime = 'Selecciona el bloque horario de entrega.';
-    }
-
     const changeResult = calculateChangeDue(totalClp, input.exactPayment, input.cashBillAmountClp);
     if (changeResult.error) {
       errors.cashBillAmountClp = changeResult.error;
@@ -173,12 +173,8 @@ export function buildWhatsAppOrderMessage(
 
   if (order.paymentMethod === 'transferencia') {
     lines.push('*Medio de pago:* Transferencia bancaria');
-    lines.push('Quedo atento/a para enviar el comprobante y coordinar la entrega.');
   } else {
-    lines.push('*Medio de pago:* Efectivo (entrega presencial)');
-    lines.push(`*Estación Metro Santiago:* ${order.metroStation}`);
-    lines.push(`*Fecha programada:* ${order.deliveryDate}`);
-    lines.push(`*Horario:* ${order.deliveryTime}`);
+    lines.push('*Medio de pago:* Efectivo');
     if (order.exactPayment) {
       lines.push('*Efectivo:* Pago exacto (sin vuelto)');
     } else {
@@ -186,9 +182,23 @@ export function buildWhatsAppOrderMessage(
         `*Efectivo:* Pago con ${formatClp(order.cashBillAmountClp)} (necesito vuelto de ${formatClp(order.changeDueClp)})`,
       );
     }
-    if (order.deliveryNotes.trim()) {
-      lines.push(`*Referencia:* ${order.deliveryNotes.trim()}`);
-    }
+  }
+
+  if (order.metroStation.trim()) {
+    lines.push(`*Entrega (Metro cercano):* ${order.metroStation.trim()}`);
+  }
+  if (order.deliveryDate.trim()) {
+    lines.push(`*Fecha programada:* ${order.deliveryDate.trim()}`);
+  }
+  if (order.deliveryTime.trim()) {
+    lines.push(`*Horario:* ${order.deliveryTime.trim()}`);
+  }
+  if (order.deliveryNotes.trim()) {
+    lines.push(`*Referencia:* ${order.deliveryNotes.trim()}`);
+  }
+
+  if (order.paymentMethod === 'transferencia') {
+    lines.push('Quedo atento/a para enviar el comprobante y coordinar la entrega.');
   }
 
   return lines.join('\n');
