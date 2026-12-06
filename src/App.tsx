@@ -60,7 +60,13 @@ import type {
   StoreThemeId,
   UserProfile,
 } from './types/store';
-import { isValidStoreThemeId, resolveStoreTheme } from './data/themes';
+import {
+  isValidColorMode,
+  isValidStoreThemeId,
+  resolveInitialColorMode,
+  resolveStoreTheme,
+  type ColorMode,
+} from './data/themes';
 import { getCustomerTier } from './utils/storeLogic';
 
 function StoreApp() {
@@ -107,6 +113,21 @@ function StoreApp() {
   const instagramPosts = cloudInstagram.length > 0 ? cloudInstagram : SEED_INSTAGRAM_POSTS;
   const finances = cloudFinances.length > 0 ? cloudFinances : SEED_FINANCES;
 
+  const [colorMode, setColorMode] = useState<ColorMode>(() => {
+    if (typeof window === 'undefined') return 'light';
+    const urlMode = new URLSearchParams(window.location.search).get('mode');
+    if (isValidColorMode(urlMode)) return urlMode;
+    try {
+      const stored = window.localStorage.getItem('fiostyle_color_mode');
+      const prefersDark =
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-color-scheme: dark)').matches;
+      return resolveInitialColorMode(stored, prefersDark);
+    } catch {
+      return 'light';
+    }
+  });
+
   const urlPreviewTheme: StoreThemeId | null = useMemo(() => {
     if (typeof window === 'undefined') return null;
     const raw = new URLSearchParams(window.location.search).get('theme');
@@ -121,7 +142,7 @@ function StoreApp() {
     return resolveStoreTheme(DEFAULT_STORE_CONFIG.themeId);
   }, [urlPreviewTheme, optimisticTheme, cloudConfig?.themeId, cachedTheme]);
 
-  // Apply active theme CSS variables on <html>
+  // Apply active theme CSS variables and color mode override on <html>
   useEffect(() => {
     document.documentElement.dataset.theme = activeTheme;
     if (!urlPreviewTheme) {
@@ -132,6 +153,22 @@ function StoreApp() {
       }
     }
   }, [activeTheme, urlPreviewTheme]);
+
+  useEffect(() => {
+    document.documentElement.dataset.colorMode = colorMode;
+    try {
+      window.localStorage.setItem('fiostyle_color_mode', colorMode);
+    } catch {
+      // Ignore storage errors in restricted contexts
+    }
+  }, [colorMode]);
+
+  const handleToggleColorMode = () => {
+    setColorMode((prev) => {
+      const next: ColorMode = prev === 'dark' ? 'light' : 'dark';
+      return next;
+    });
+  };
 
   // Clear local optimistic override once Firestore confirms the saved theme
   useEffect(() => {
@@ -345,7 +382,7 @@ function StoreApp() {
   };
 
   return (
-    <MotionConfig reducedMotion="user">
+    <MotionConfig reducedMotion="never">
       <div className="min-h-screen bg-canvas text-ink transition-colors duration-200">
         <Navbar
           storeName={storeConfig.storeName}
@@ -353,6 +390,8 @@ function StoreApp() {
           isAuthenticated={Boolean(firebaseUser)}
           isAdmin={isAdmin}
           activeView={activeView}
+          colorMode={colorMode}
+          onToggleColorMode={handleToggleColorMode}
           onNavigateView={setActiveView}
           onOpenCart={() => setCartOpen(true)}
           onOpenAccount={() => setAccountOpen(true)}

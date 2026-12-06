@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { motion } from 'motion/react';
+import { useEffect, useMemo, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowRight,
   ExternalLink,
@@ -19,7 +19,7 @@ import type {
   StoreThemeId,
   UserProfile,
 } from '../types/store';
-import { formatClp } from '../utils/storeLogic';
+import { buildHeroShowcaseSlides, formatClp, getHeroSlotPair } from '../utils/storeLogic';
 import { SafeImage } from './SafeImage';
 
 interface StorefrontViewProps {
@@ -36,6 +36,8 @@ interface StorefrontViewProps {
   onOpenAccount: () => void;
   onOpenAdmin: () => void;
 }
+
+const EDITORIAL_EASE = [0.16, 1, 0.3, 1] as const;
 
 export function StorefrontView({
   products,
@@ -55,6 +57,31 @@ export function StorefrontView({
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<'featured' | 'price-asc' | 'price-desc'>('featured');
   const [selectedIgPost, setSelectedIgPost] = useState<InstagramPost | null>(null);
+  const [heroTick, setHeroTick] = useState(0);
+
+  const heroSlides = useMemo(() => buildHeroShowcaseSlides(products), [products]);
+  const { primary: primaryHeroSlide, secondary: secondaryHeroSlide } = useMemo(
+    () => getHeroSlotPair(heroSlides, heroTick),
+    [heroSlides, heroTick],
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    for (const slide of heroSlides) {
+      const img = new window.Image();
+      img.src = slide.image;
+    }
+  }, [heroSlides]);
+
+  useEffect(() => {
+    if (heroSlides.length <= 1) {
+      return;
+    }
+    const intervalId = window.setInterval(() => {
+      setHeroTick((prev) => (prev + 1) % heroSlides.length);
+    }, 2000);
+    return () => window.clearInterval(intervalId);
+  }, [heroSlides.length]);
 
   const categories = useMemo(() => {
     const unique = Array.from(new Set(products.map((p) => p.category))).filter(Boolean);
@@ -107,35 +134,90 @@ export function StorefrontView({
 
   return (
     <main id="inicio">
-      {/* 1. Editorial Split Storefront Hero */}
-      <section className="border-b border-line bg-card transition-colors duration-200">
+      {/* 1. Editorial Split Storefront Hero with Staged Welcome Choreography */}
+      <section className="border-b border-line bg-card transition-colors duration-200 overflow-x-clip">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 lg:py-16 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-stretch">
           <div className="lg:col-span-5 flex flex-col justify-between gap-8 py-2">
             <div className="space-y-5">
               <div className="space-y-2.5">
-                <p className="text-xs font-medium text-accent-ink tracking-wide">
+                <motion.p
+                  initial={{ opacity: 0, x: -14 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  transition={{ duration: 0.65, ease: EDITORIAL_EASE }}
+                  className="text-xs font-medium text-accent-ink tracking-wide"
+                >
                   Santiago de Chile · Moda Femenina & Básicos
-                </p>
-                <div className="w-10 h-0.5 bg-accent" aria-hidden="true" />
+                </motion.p>
+                <motion.div
+                  initial={{ scaleX: 0 }}
+                  animate={{ scaleX: 1 }}
+                  transition={{ duration: 0.75, delay: 0.14, ease: EDITORIAL_EASE }}
+                  className="w-14 h-0.5 bg-accent origin-left"
+                  aria-hidden="true"
+                />
               </div>
+
               <h1 className="font-serif text-[clamp(2.5rem,4.4vw,3.75rem)] leading-[1.06] font-medium tracking-tight text-ink">
-                Prendas versátiles con sello propio.
+                <span className="block overflow-hidden">
+                  <motion.span
+                    initial={{ y: '115%', opacity: 0 }}
+                    animate={{ y: '0%', opacity: 1 }}
+                    transition={{ duration: 0.85, delay: 0.12, ease: EDITORIAL_EASE }}
+                    className="block"
+                  >
+                    Prendas versátiles
+                  </motion.span>
+                </span>
+                <span className="block overflow-hidden">
+                  <motion.span
+                    initial={{ y: '115%', opacity: 0 }}
+                    animate={{ y: '0%', opacity: 1 }}
+                    transition={{ duration: 0.85, delay: 0.24, ease: EDITORIAL_EASE }}
+                    className="block"
+                  >
+                    con sello propio.
+                  </motion.span>
+                </span>
               </h1>
-              <p className="text-base text-muted leading-relaxed max-w-md">
+
+              <motion.p
+                initial={{ opacity: 0, y: 18 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.7, delay: 0.34, ease: EDITORIAL_EASE }}
+                className="text-base text-muted leading-relaxed max-w-md"
+              >
                 Tops drapeados, blusas estructuradas y vestidos de corte limpio en tonos crema,
                 mantequilla y marino. Compra directo por WhatsApp con transferencia o entrega
                 coordinada en estaciones de Metro de Santiago.
-              </p>
+              </motion.p>
             </div>
 
             <div className="space-y-5">
-              <div className="flex flex-wrap items-center gap-3">
+              <motion.div
+                initial={{ opacity: 0, y: 18, scale: 0.97 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                transition={{ duration: 0.65, delay: 0.44, ease: EDITORIAL_EASE }}
+                className="flex flex-wrap items-center gap-3"
+              >
                 <a
                   href="#catalogo"
-                  className="inline-flex items-center gap-2 px-6 py-3.5 bg-primary text-on-primary text-sm font-medium hover:bg-primary-hover transition-colors whitespace-nowrap shrink-0"
+                  className="group relative overflow-hidden inline-flex items-center gap-2 px-6 py-3.5 bg-primary text-on-primary text-sm font-medium hover:bg-primary-hover transition-colors whitespace-nowrap shrink-0"
                 >
-                  <span>Explorar colección</span>
-                  <ArrowRight className="w-4 h-4" />
+                  <motion.span
+                    aria-hidden="true"
+                    initial={{ x: '-130%' }}
+                    animate={{ x: '230%' }}
+                    transition={{
+                      duration: 1.15,
+                      delay: 0.9,
+                      repeat: Infinity,
+                      repeatDelay: 4.5,
+                      ease: 'easeInOut',
+                    }}
+                    className="pointer-events-none absolute inset-y-0 w-1/2 -skew-x-12 bg-gradient-to-r from-transparent via-on-primary/25 to-transparent"
+                  />
+                  <span className="relative">Explorar colección</span>
+                  <ArrowRight className="relative w-4 h-4 transition-transform duration-200 group-hover:translate-x-1" />
                 </a>
 
                 {isAdmin ? (
@@ -160,40 +242,129 @@ export function StorefrontView({
                     </span>
                   </button>
                 )}
-              </div>
+              </motion.div>
 
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted pt-3 border-t border-line-soft">
+              <motion.div
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.6, delay: 0.54, ease: EDITORIAL_EASE }}
+                className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted pt-3 border-t border-line-soft"
+              >
                 <span className="whitespace-nowrap">Pago por WhatsApp</span>
                 <span aria-hidden="true">·</span>
                 <span className="whitespace-nowrap">Metro Stgo. L1–L6</span>
                 <span aria-hidden="true">·</span>
                 <span className="whitespace-nowrap">Garantía 6 meses</span>
-              </div>
+              </motion.div>
             </div>
           </div>
 
-          {/* Asymmetric FioStyle.cl Lookbook & Monogram Collage */}
-          <div className="lg:col-span-7 grid grid-cols-12 gap-3 min-h-[380px] lg:min-h-[480px]">
-            <div className="col-span-7 overflow-hidden bg-surface">
-              <SafeImage
-                src={FIOSTYLE_ASSETS.topAsimetricoButter}
-                alt="Top Asimétrico Drapeado en amarillo mantequilla de FioStyle.cl"
-                fallbackTitle={storeConfig.storeName}
-                className="w-full h-full object-cover object-top"
-              />
-            </div>
-            <div className="col-span-5 grid grid-rows-2 gap-3">
+          {/* Asymmetric FioStyle.cl Lookbook & Monogram Collage (2s crossfade across catalog) */}
+          <div className="lg:col-span-7 grid grid-cols-12 grid-rows-[minmax(0,1fr)] gap-3 h-[400px] sm:h-[460px] lg:h-[500px] overflow-hidden">
+            <motion.div
+              initial={{ opacity: 0, scale: 1.05, y: 22 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              transition={{ duration: 0.85, delay: 0.14, ease: EDITORIAL_EASE }}
+              className="col-span-7 relative h-full min-h-0 overflow-hidden bg-surface group"
+            >
+              <AnimatePresence mode="sync" initial={false}>
+                {primaryHeroSlide ? (
+                  <motion.button
+                    key={`${primaryHeroSlide.product.id}-${primaryHeroSlide.image}`}
+                    type="button"
+                    data-testid="hero-slot-primary"
+                    onClick={() => onSelectProduct(primaryHeroSlide.product)}
+                    aria-label={`Ver ${primaryHeroSlide.product.title} (${formatClp(primaryHeroSlide.product.priceClp)})`}
+                    initial={{ opacity: 0, scale: 1.07 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.98 }}
+                    transition={{ duration: 0.85, ease: EDITORIAL_EASE }}
+                    className="absolute inset-0 w-full h-full block text-left cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  >
+                    <SafeImage
+                      src={primaryHeroSlide.image}
+                      alt={`${primaryHeroSlide.product.title} · ${storeConfig.storeName}`}
+                      fallbackTitle={primaryHeroSlide.product.title}
+                      className="w-full h-full object-cover object-top transition-transform duration-700 ease-out group-hover:scale-[1.03]"
+                    />
+                  </motion.button>
+                ) : (
+                  <SafeImage
+                    src={FIOSTYLE_ASSETS.topAsimetricoButter}
+                    alt="Top Asimétrico Drapeado en amarillo mantequilla de FioStyle.cl"
+                    fallbackTitle={storeConfig.storeName}
+                    className="w-full h-full object-cover object-top"
+                  />
+                )}
+              </AnimatePresence>
+              {primaryHeroSlide && (
+                <div className="pointer-events-none absolute inset-x-0 bottom-0 pt-10 pb-3.5 px-4 bg-gradient-to-t from-black/65 via-black/25 to-transparent">
+                  <AnimatePresence mode="wait" initial={false}>
+                    <motion.div
+                      key={`${primaryHeroSlide.product.id}-${primaryHeroSlide.image}`}
+                      initial={{ opacity: 0, y: 4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -4 }}
+                      transition={{ duration: 0.25, ease: EDITORIAL_EASE }}
+                      className="flex items-end justify-between gap-2"
+                    >
+                      <span className="text-xs font-medium text-white truncate">
+                        {primaryHeroSlide.product.title}
+                      </span>
+                      <span className="text-xs font-medium text-white/90 whitespace-nowrap shrink-0">
+                        {formatClp(primaryHeroSlide.product.priceClp)}
+                      </span>
+                    </motion.div>
+                  </AnimatePresence>
+                </div>
+              )}
+              {heroSlides.length > 1 && (
+                <motion.div
+                  key={`hero-progress-${heroTick}`}
+                  aria-hidden="true"
+                  initial={{ scaleX: 0 }}
+                  animate={{ scaleX: 1 }}
+                  transition={{ duration: 2, ease: 'linear' }}
+                  className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 bg-white/85 origin-left"
+                />
+              )}
+            </motion.div>
+
+            <div className="col-span-5 grid grid-rows-[minmax(0,1fr)_minmax(0,1fr)] gap-3 h-full min-h-0">
               {activeTheme === 'fiostyle-espresso' ? (
-                <div className="overflow-hidden bg-[#472A00] flex items-center justify-center">
+                <motion.div
+                  initial={{ opacity: 0, y: 20 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.75, delay: 0.26, ease: EDITORIAL_EASE }}
+                  className="relative h-full min-h-0 overflow-hidden bg-[#472A00] flex items-center justify-center"
+                >
                   <SafeImage
                     src={FIOSTYLE_ASSETS.brandTile}
                     alt="Monograma oficial FS FioStyle.cl en tono café espresso"
                     fallbackTitle="FS · FioStyle.cl"
                     className="w-full h-full object-contain"
                   />
-                </div>
+                  <motion.span
+                    aria-hidden="true"
+                    initial={{ x: '-120%', opacity: 0 }}
+                    animate={{ x: '160%', opacity: [0, 0.38, 0] }}
+                    transition={{
+                      duration: 1.1,
+                      delay: 0.7,
+                      repeat: Infinity,
+                      repeatDelay: 5.5,
+                      ease: 'easeInOut',
+                    }}
+                    className="pointer-events-none absolute inset-y-0 w-1/2 -skew-x-12 bg-gradient-to-r from-transparent via-white/30 to-transparent"
+                  />
+                </motion.div>
               ) : (
-                <div className="overflow-hidden bg-monogram-bg text-monogram-ink p-5 flex items-center justify-center border border-line/40">
+                <motion.div
+                  initial={{ opacity: 0, y: 20 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.75, delay: 0.26, ease: EDITORIAL_EASE }}
+                  className="relative h-full min-h-0 overflow-hidden bg-monogram-bg text-monogram-ink p-5 flex items-center justify-center border border-line/40"
+                >
                   <div className="w-full h-full border border-accent/55 flex flex-col items-center justify-center text-center px-3 py-4">
                     <span className="font-serif text-5xl sm:text-6xl font-medium leading-none tracking-tight text-accent">
                       FS
@@ -203,16 +374,80 @@ export function StorefrontView({
                       {storeConfig.storeName}
                     </span>
                   </div>
-                </div>
+                  <motion.span
+                    aria-hidden="true"
+                    initial={{ x: '-120%', opacity: 0 }}
+                    animate={{ x: '160%', opacity: [0, 0.35, 0] }}
+                    transition={{
+                      duration: 1.1,
+                      delay: 0.7,
+                      repeat: Infinity,
+                      repeatDelay: 5.5,
+                      ease: 'easeInOut',
+                    }}
+                    className="pointer-events-none absolute inset-y-0 w-1/2 -skew-x-12 bg-gradient-to-r from-transparent via-accent/35 to-transparent"
+                  />
+                </motion.div>
               )}
-              <div className="overflow-hidden bg-surface">
-                <SafeImage
-                  src={FIOSTYLE_ASSETS.blusaCasualMarfil}
-                  alt="Blusa Casual-Formal estructurada en crema marfil FioStyle.cl"
-                  fallbackTitle={storeConfig.storeName}
-                  className="w-full h-full object-cover object-top"
-                />
-              </div>
+
+              <motion.div
+                initial={{ opacity: 0, y: 24, scale: 1.04 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                transition={{ duration: 0.8, delay: 0.36, ease: EDITORIAL_EASE }}
+                className="relative h-full min-h-0 overflow-hidden bg-surface group"
+              >
+                <AnimatePresence mode="sync" initial={false}>
+                  {secondaryHeroSlide ? (
+                    <motion.button
+                      key={`${secondaryHeroSlide.product.id}-${secondaryHeroSlide.image}`}
+                      type="button"
+                      data-testid="hero-slot-secondary"
+                      onClick={() => onSelectProduct(secondaryHeroSlide.product)}
+                      aria-label={`Ver ${secondaryHeroSlide.product.title} (${formatClp(secondaryHeroSlide.product.priceClp)})`}
+                      initial={{ opacity: 0, scale: 1.07 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0, scale: 0.98 }}
+                      transition={{ duration: 0.85, ease: EDITORIAL_EASE }}
+                      className="absolute inset-0 w-full h-full block text-left cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                    >
+                      <SafeImage
+                        src={secondaryHeroSlide.image}
+                        alt={`${secondaryHeroSlide.product.title} · ${storeConfig.storeName}`}
+                        fallbackTitle={secondaryHeroSlide.product.title}
+                        className="w-full h-full object-cover object-top transition-transform duration-700 ease-out group-hover:scale-[1.03]"
+                      />
+                    </motion.button>
+                  ) : (
+                    <SafeImage
+                      src={FIOSTYLE_ASSETS.blusaCasualMarfil}
+                      alt="Blusa Casual-Formal estructurada en crema marfil FioStyle.cl"
+                      fallbackTitle={storeConfig.storeName}
+                      className="w-full h-full object-cover object-top"
+                    />
+                  )}
+                </AnimatePresence>
+                {secondaryHeroSlide && (
+                  <div className="pointer-events-none absolute inset-x-0 bottom-0 pt-8 pb-2.5 px-3 bg-gradient-to-t from-black/65 via-black/25 to-transparent">
+                    <AnimatePresence mode="wait" initial={false}>
+                      <motion.div
+                        key={`${secondaryHeroSlide.product.id}-${secondaryHeroSlide.image}`}
+                        initial={{ opacity: 0, y: 3 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -3 }}
+                        transition={{ duration: 0.25, ease: EDITORIAL_EASE }}
+                        className="flex items-end justify-between gap-2"
+                      >
+                        <span className="text-[11px] font-medium text-white truncate">
+                          {secondaryHeroSlide.product.title}
+                        </span>
+                        <span className="text-[11px] font-medium text-white/90 whitespace-nowrap shrink-0">
+                          {formatClp(secondaryHeroSlide.product.priceClp)}
+                        </span>
+                      </motion.div>
+                    </AnimatePresence>
+                  </div>
+                )}
+              </motion.div>
             </div>
           </div>
         </div>
@@ -220,7 +455,13 @@ export function StorefrontView({
 
       {/* 2. Dynamic Catalog */}
       <section id="catalogo" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 lg:py-20">
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10">
+        <motion.div
+          initial={{ opacity: 0, y: 14 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.25 }}
+          transition={{ duration: 0.45, ease: EDITORIAL_EASE }}
+          className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10"
+        >
           <div>
             <p className="text-xs text-accent-ink font-medium mb-2">Catálogo en tiempo real</p>
             <h2 className="font-serif text-3xl sm:text-4xl font-medium text-ink">
@@ -253,7 +494,7 @@ export function StorefrontView({
               <option value="price-desc">Precio: mayor a menor</option>
             </select>
           </div>
-        </div>
+        </motion.div>
 
         {/* Interactive Category Segmented Filter Bar */}
         <div
@@ -395,7 +636,13 @@ export function StorefrontView({
       {/* 3. Real-Time Integrated Instagram Feed */}
       <section id="instagram" className="bg-card border-y border-line transition-colors duration-200">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 lg:py-20">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-10">
+          <motion.div
+            initial={{ opacity: 0, y: 14 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, amount: 0.25 }}
+            transition={{ duration: 0.45, ease: EDITORIAL_EASE }}
+            className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-10"
+          >
             <div>
               <div className="flex items-center gap-2 text-xs text-muted mb-2">
                 <Instagram className="w-3.5 h-3.5 text-accent-ink" />
@@ -415,7 +662,7 @@ export function StorefrontView({
               <span>Seguir a {storeConfig.instagramHandle}</span>
               <ExternalLink className="w-4 h-4" />
             </a>
-          </div>
+          </motion.div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
             {visibleIgPosts.map((post) => {
@@ -478,7 +725,13 @@ export function StorefrontView({
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 lg:py-20 space-y-20">
         {/* Club FioStyle Benefits */}
         <div id="beneficios">
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10">
+          <motion.div
+            initial={{ opacity: 0, y: 14 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, amount: 0.25 }}
+            transition={{ duration: 0.45, ease: EDITORIAL_EASE }}
+            className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10"
+          >
             <div>
               <p className="text-xs text-muted mb-2">
                 Programa de fidelidad · {storeConfig.pointsPerThousandClp} punto por cada $1.000 CLP
@@ -497,7 +750,7 @@ export function StorefrontView({
                 Crear cuenta y recibir 50 pts
               </button>
             )}
-          </div>
+          </motion.div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
             {/* Tiers */}

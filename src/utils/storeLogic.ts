@@ -277,3 +277,69 @@ export function calculateFinancialSummary(
     completedOrdersCount,
   };
 }
+
+export interface HeroShowcaseSlide {
+  product: Product;
+  image: string;
+}
+
+export function buildHeroShowcaseSlides(products: Product[]): HeroShowcaseSlide[] {
+  const ordered = [...products]
+    .filter((product) => product.active)
+    .sort((a, b) => {
+      const featDiff = Number(b.featured) - Number(a.featured);
+      if (featDiff !== 0) return featDiff;
+      return a.title.localeCompare(b.title, 'es');
+    });
+
+  const slides: HeroShowcaseSlide[] = [];
+  for (const product of ordered) {
+    const primaryImage = product.images?.find((img) => typeof img === 'string' && img.trim().length > 0);
+    if (primaryImage) {
+      slides.push({ product, image: primaryImage });
+    }
+  }
+
+  if (slides.length === 1) {
+    const onlyProduct = slides[0].product;
+    const validImages = (onlyProduct.images ?? []).filter(
+      (img) => typeof img === 'string' && img.trim().length > 0,
+    );
+    if (validImages.length > 1) {
+      return validImages.map((image) => ({ product: onlyProduct, image }));
+    }
+  }
+
+  return slides;
+}
+
+export function getHeroSlotPair(
+  slides: HeroShowcaseSlide[],
+  tick: number,
+): { primary: HeroShowcaseSlide | null; secondary: HeroShowcaseSlide | null } {
+  if (slides.length === 0) {
+    return { primary: null, secondary: null };
+  }
+
+  const normalizedTick = Number.isFinite(tick) ? Math.trunc(tick) : 0;
+  const primaryIndex = ((normalizedTick % slides.length) + slides.length) % slides.length;
+  const primary = slides[primaryIndex];
+
+  if (slides.length === 1) {
+    const altImage = primary.product.images.find(
+      (img) => typeof img === 'string' && img.trim().length > 0 && img !== primary.image,
+    );
+    return {
+      primary,
+      secondary: altImage ? { product: primary.product, image: altImage } : null,
+    };
+  }
+
+  const offset = Math.max(1, Math.floor(slides.length / 2));
+  const secondaryIndex = (primaryIndex + offset) % slides.length;
+  return {
+    primary,
+    secondary: slides[secondaryIndex],
+  };
+}
+

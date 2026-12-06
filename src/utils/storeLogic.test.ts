@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildHeroShowcaseSlides,
   buildWhatsAppOrderMessage,
   buildWhatsAppUrl,
   calculateCartTotals,
@@ -9,11 +10,19 @@ import {
   calculatePointsEarned,
   formatClp,
   getCustomerTier,
+  getHeroSlotPair,
   isVerifiedAdminEmail,
   validateCheckoutForm,
 } from './storeLogic';
 import { SEED_FINANCES, SEED_PRODUCT_COSTS, SEED_PRODUCTS, SEED_REWARDS } from '../data/seedData';
-import { DEFAULT_STORE_THEME, STORE_THEMES, isValidStoreThemeId, resolveStoreTheme } from '../data/themes';
+import {
+  DEFAULT_STORE_THEME,
+  STORE_THEMES,
+  isValidColorMode,
+  isValidStoreThemeId,
+  resolveInitialColorMode,
+  resolveStoreTheme,
+} from '../data/themes';
 import type { Order } from '../types/store';
 
 test('formatClp formats Chilean pesos with thousands separators', () => {
@@ -192,3 +201,43 @@ test('store themes expose 3 profiles and resolveStoreTheme validates safely', ()
   assert.equal(resolveStoreTheme(undefined), DEFAULT_STORE_THEME);
   assert.equal(resolveStoreTheme('malicious'), DEFAULT_STORE_THEME);
 });
+
+test('color mode helpers validate and resolve stored or OS preference', () => {
+  assert.equal(isValidColorMode('light'), true);
+  assert.equal(isValidColorMode('dark'), true);
+  assert.equal(isValidColorMode('auto'), false);
+
+  assert.equal(resolveInitialColorMode('dark', false), 'dark');
+  assert.equal(resolveInitialColorMode('light', true), 'light');
+  assert.equal(resolveInitialColorMode(null, true), 'dark');
+  assert.equal(resolveInitialColorMode(null, false), 'light');
+  assert.equal(resolveInitialColorMode('invalid', true), 'dark');
+});
+
+test('buildHeroShowcaseSlides and getHeroSlotPair rotate distinct active catalog products', () => {
+  const slides = buildHeroShowcaseSlides(SEED_PRODUCTS);
+  assert.equal(slides.length, SEED_PRODUCTS.length);
+
+  const seenPrimaryIds = new Set<string>();
+  for (let tick = 0; tick < slides.length; tick++) {
+    const pair = getHeroSlotPair(slides, tick);
+    assert.ok(pair.primary);
+    assert.ok(pair.secondary);
+    assert.notEqual(pair.primary.product.id, pair.secondary.product.id);
+    seenPrimaryIds.add(pair.primary.product.id);
+  }
+  assert.equal(seenPrimaryIds.size, slides.length);
+
+  const inactiveFiltered = buildHeroShowcaseSlides(
+    SEED_PRODUCTS.map((p, idx) => ({ ...p, active: idx < 2 })),
+  );
+  assert.equal(inactiveFiltered.length, 2);
+
+  const singleMultiImage = buildHeroShowcaseSlides([SEED_PRODUCTS[0]]);
+  assert.equal(singleMultiImage.length, SEED_PRODUCTS[0].images.length);
+
+  const emptyPair = getHeroSlotPair([], 0);
+  assert.deepEqual(emptyPair, { primary: null, secondary: null });
+});
+
+

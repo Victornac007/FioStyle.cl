@@ -1,6 +1,8 @@
 import { useState } from 'react';
-import { Menu, ShoppingBag, X } from 'lucide-react';
+import { motion } from 'motion/react';
+import { Menu, Moon, ShoppingBag, Sun, X } from 'lucide-react';
 import { FIOSTYLE_ASSETS } from '../data/seedData';
+import type { ColorMode } from '../data/themes';
 
 interface NavbarProps {
   storeName: string;
@@ -8,6 +10,8 @@ interface NavbarProps {
   isAuthenticated: boolean;
   isAdmin: boolean;
   activeView: 'store' | 'admin';
+  colorMode: ColorMode;
+  onToggleColorMode: () => void;
   onNavigateView: (view: 'store' | 'admin') => void;
   onOpenCart: () => void;
   onOpenAccount: () => void;
@@ -19,6 +23,8 @@ export function Navbar({
   isAuthenticated,
   isAdmin,
   activeView,
+  colorMode,
+  onToggleColorMode,
   onNavigateView,
   onOpenCart,
   onOpenAccount,
@@ -40,7 +46,12 @@ export function Navbar({
   };
 
   return (
-    <header className="sticky top-0 z-40 bg-canvas/95 backdrop-blur-md border-b border-line transition-colors duration-200">
+    <motion.header
+      initial={{ opacity: 0, y: -8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
+      className="sticky top-0 z-40 bg-canvas/95 backdrop-blur-md border-b border-line transition-colors duration-200"
+    >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-8">
         {/* Zone 1: Brand Emblem + Wordmark (single anchor, single line) */}
         <a
@@ -118,8 +129,26 @@ export function Navbar({
           )}
         </nav>
 
-        {/* Zone 3: Single primary action */}
-        <div className="flex items-center gap-3 shrink-0">
+        {/* Zone 3: Color mode toggle + primary Bag action */}
+        <div className="flex items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={onToggleColorMode}
+            aria-label={colorMode === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
+            aria-pressed={colorMode === 'dark'}
+            title={colorMode === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
+            className="inline-flex items-center gap-1.5 px-2.5 py-2 text-xs font-medium border border-line bg-card text-ink hover:bg-surface transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            {colorMode === 'dark' ? (
+              <Sun className="w-3.5 h-3.5 text-accent-ink" strokeWidth={1.75} />
+            ) : (
+              <Moon className="w-3.5 h-3.5 text-ink" strokeWidth={1.75} />
+            )}
+            <span className="hidden lg:inline">
+              {colorMode === 'dark' ? 'Claro' : 'Oscuro'}
+            </span>
+          </button>
+
           <button
             type="button"
             onClick={onOpenCart}
@@ -200,8 +229,31 @@ export function Navbar({
               {isAuthenticated ? 'Mi cuenta y pedidos' : 'Iniciar sesión con Google'}
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => {
+              onToggleColorMode();
+              setMobileMenuOpen(false);
+            }}
+            className="flex items-center justify-between py-2 border-t border-line-soft text-muted hover:text-ink"
+          >
+            <span>Apariencia de la tienda</span>
+            <span className="inline-flex items-center gap-1.5 text-ink font-medium">
+              {colorMode === 'dark' ? (
+                <>
+                  <Sun className="w-3.5 h-3.5 text-accent-ink" />
+                  <span>Cambiar a claro</span>
+                </>
+              ) : (
+                <>
+                  <Moon className="w-3.5 h-3.5" />
+                  <span>Cambiar a oscuro</span>
+                </>
+              )}
+            </span>
+          </button>
         </nav>
       )}
-    </header>
+    </motion.header>
   );
 }

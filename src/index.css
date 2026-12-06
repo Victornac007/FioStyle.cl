@@ -6,11 +6,13 @@
      1) fiostyle-espresso (Default — Marfil & Espresso)
      2) compras-premium   (Compras Premium)
      3) moda-rosa         (Moda Rosa Empolvado)
-   All profiles automatically adapt to @media (prefers-color-scheme: dark).
+   Supports both system @media (prefers-color-scheme: dark) and manual
+   user selection via :root[data-color-mode="light" | "dark"].
    ========================================================================== */
 
 :root,
 :root[data-theme="fiostyle-espresso"] {
+  color-scheme: light;
   --background: #FAF6F0;
   --surface: #F2EAE0;
   --card: #FFFFFF;
@@ -37,8 +39,9 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root,
-  :root[data-theme="fiostyle-espresso"] {
+  :root:not([data-color-mode="light"]),
+  :root[data-theme="fiostyle-espresso"]:not([data-color-mode="light"]) {
+    color-scheme: dark;
     --background: #171310;
     --surface: #251F1A;
     --card: #1F1915;
@@ -65,8 +68,37 @@
   }
 }
 
+:root[data-color-mode="dark"],
+:root[data-theme="fiostyle-espresso"][data-color-mode="dark"] {
+  color-scheme: dark;
+  --background: #171310;
+  --surface: #251F1A;
+  --card: #1F1915;
+  --primary: #DEC4A1;
+  --primary-hover: #ECD5B6;
+  --on-primary: #1C1207;
+  --accent: #C7A474;
+  --accent-ink: #DEC4A1;
+  --accent-soft: #2A221B;
+  --monogram-bg: #251F1A;
+  --monogram-ink: #F4EDE4;
+  --text: #F4EDE4;
+  --text-secondary: #DDD2C4;
+  --text-muted: #B6A796;
+  --text-subtle: #968675;
+  --border: #362D25;
+  --border-soft: #2B231C;
+  --border-input: #473B30;
+  --border-accent: #4E3E2E;
+  --success: #4ADE80;
+  --warning: #FBBF24;
+  --error: #F87171;
+  --info: #60A5FA;
+}
+
 /* Compras premium */
 :root[data-theme="compras-premium"] {
+  color-scheme: light;
   --background: #FAF7F2;
   --surface: #E9E1D3;
   --card: #FFFFFF;
@@ -93,7 +125,8 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root[data-theme="compras-premium"] {
+  :root[data-theme="compras-premium"]:not([data-color-mode="light"]) {
+    color-scheme: dark;
     --background: #161616;
     --surface: #242424;
     --card: #1D1D1D;
@@ -120,8 +153,36 @@
   }
 }
 
+:root[data-theme="compras-premium"][data-color-mode="dark"] {
+  color-scheme: dark;
+  --background: #161616;
+  --surface: #242424;
+  --card: #1D1D1D;
+  --primary: #E8E8E8;
+  --primary-hover: #FFFFFF;
+  --on-primary: #141414;
+  --accent: #BFA980;
+  --accent-ink: #D4C09B;
+  --accent-soft: #26231D;
+  --monogram-bg: #242424;
+  --monogram-ink: #EEEEEE;
+  --text: #EEEEEE;
+  --text-secondary: #D4D4D4;
+  --text-muted: #A3A3A3;
+  --text-subtle: #858585;
+  --border: #333333;
+  --border-soft: #292929;
+  --border-input: #444444;
+  --border-accent: #5C503C;
+  --success: #4ADE80;
+  --warning: #FBBF24;
+  --error: #F87171;
+  --info: #60A5FA;
+}
+
 /* Moda rosa empolvado */
 :root[data-theme="moda-rosa"] {
+  color-scheme: light;
   --background: #FFFAF9;
   --surface: #F6E3E0;
   --card: #FFFFFF;
@@ -148,7 +209,8 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root[data-theme="moda-rosa"] {
+  :root[data-theme="moda-rosa"]:not([data-color-mode="light"]) {
+    color-scheme: dark;
     --background: #161616;
     --surface: #242424;
     --card: #1E1B1D;
@@ -173,6 +235,33 @@
     --error: #F87171;
     --info: #60A5FA;
   }
+}
+
+:root[data-theme="moda-rosa"][data-color-mode="dark"] {
+  color-scheme: dark;
+  --background: #161616;
+  --surface: #242424;
+  --card: #1E1B1D;
+  --primary: #ECE6EA;
+  --primary-hover: #FFFFFF;
+  --on-primary: #141113;
+  --accent: #E1A8A4;
+  --accent-ink: #F0BEB9;
+  --accent-soft: #2A2122;
+  --monogram-bg: #242424;
+  --monogram-ink: #EFEEEF;
+  --text: #EFEEEF;
+  --text-secondary: #D8D1D5;
+  --text-muted: #A99FA4;
+  --text-subtle: #8A7F85;
+  --border: #362E32;
+  --border-soft: #2B2428;
+  --border-input: #4A3E44;
+  --border-accent: #6A4947;
+  --success: #4ADE80;
+  --warning: #FBBF24;
+  --error: #F87171;
+  --info: #60A5FA;
 }
 
 @theme inline {

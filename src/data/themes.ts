@@ -1,5 +1,7 @@
 import { STORE_THEME_IDS, type StoreThemeId } from '../types/store';
 
+export type ColorMode = 'light' | 'dark';
+
 export interface StoreThemePaletteMeta {
   id: StoreThemeId;
   name: string;
@@ -99,3 +101,18 @@ export function resolveStoreTheme(value?: string | null): StoreThemeId {
   }
   return DEFAULT_STORE_THEME;
 }
+
+export function isValidColorMode(value: unknown): value is ColorMode {
+  return value === 'light' || value === 'dark';
+}
+
+export function resolveInitialColorMode(
+  storedValue: unknown,
+  prefersDark: boolean,
+): ColorMode {
+  if (isValidColorMode(storedValue)) {
+    return storedValue;
+  }
+  return prefersDark ? 'dark' : 'light';
+}
+
