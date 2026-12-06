@@ -40,6 +40,7 @@ import {
   calculatePointsEarned,
   deductProductStockForOrderItem,
   generateSafeId,
+  resolveEffectiveWhatsAppNumber,
 } from '../utils/storeLogic';
 
 function clampStr(value: string, max: number): string {
@@ -403,7 +404,7 @@ export async function saveStoreConfig(config: StoreConfig): Promise<void> {
     await setDoc(doc(db, 'store_config', 'main'), {
       storeName: clampStr(config.storeName, 80) || 'FioStyle.cl',
       instagramHandle: clampStr(config.instagramHandle, 60) || '@fiostyle.cl',
-      whatsappNumber: config.whatsappNumber.replace(/\D/g, '').slice(0, 20) || '56998765432',
+      whatsappNumber: resolveEffectiveWhatsAppNumber(config.whatsappNumber).slice(0, 20),
       bankTransferInstructions: clampStr(config.bankTransferInstructions, 1500),
       warrantyPolicy: clampStr(config.warrantyPolicy, SCHEMA_LIMITS.POLICY_MAX),
       returnsPolicy: clampStr(config.returnsPolicy, SCHEMA_LIMITS.POLICY_MAX),

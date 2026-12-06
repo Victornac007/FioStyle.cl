@@ -194,8 +194,66 @@ export function buildWhatsAppOrderMessage(
   return lines.join('\n');
 }
 
+export const OFFICIAL_WHATSAPP_NUMBER = '56950392469';
+const LEGACY_PLACEHOLDER_WHATSAPP = '56998765432';
+
+export function resolveEffectiveWhatsAppNumber(raw?: string | null): string {
+  const cleanDigits = (raw ?? '').replace(/\D/g, '');
+  if (!cleanDigits || cleanDigits === LEGACY_PLACEHOLDER_WHATSAPP) {
+    return OFFICIAL_WHATSAPP_NUMBER;
+  }
+  return cleanDigits;
+}
+
+export function formatWhatsAppDisplayNumber(raw?: string | null): string {
+  const digits = resolveEffectiveWhatsAppNumber(raw);
+  if (digits.length === 11 && digits.startsWith('569')) {
+    return `+56 9 ${digits.slice(3, 7)} ${digits.slice(7, 11)}`;
+  }
+  return `+${digits}`;
+}
+
+export function buildQuickCartWhatsAppMessage(
+  items: CartItem[],
+  totals: { subtotalClp: number; discountClp: number; totalClp: number },
+  storeConfig: Pick<StoreConfig, 'storeName'>,
+  customerTierTitle?: string | null,
+  customerName?: string | null,
+): string {
+  const lines: string[] = [
+    `Hola ${storeConfig.storeName}, quiero realizar la compra de mi carrito:`,
+    '',
+    '*Productos seleccionados:*',
+    ...items.map((item) => {
+      const variantLabel = item.variantName ? ` [${item.variantName}]` : '';
+      const skuLabel = item.sku ? ` (SKU: ${item.sku})` : '';
+      return `• ${item.quantity}x ${item.title}${variantLabel}${skuLabel} — ${formatClp(item.priceClp * item.quantity)}`;
+    }),
+    '',
+    `Subtotal: ${formatClp(totals.subtotalClp)}`,
+  ];
+
+  if (totals.discountClp > 0) {
+    lines.push(
+      `Descuento ${customerTierTitle || 'Club FioStyle'}: -${formatClp(totals.discountClp)}`,
+    );
+  }
+
+  lines.push(`*Total a pagar: ${formatClp(totals.totalClp)}*`);
+
+  if (customerName && customerName.trim()) {
+    lines.push('');
+    lines.push(`*Cliente:* ${customerName.trim()}`);
+  }
+
+  lines.push('');
+  lines.push('Quedo atento/a para confirmar stock y coordinar el pago y entrega.');
+
+  return lines.join('\n');
+}
+
 export function buildWhatsAppUrl(whatsappNumber: string, message: string): string {
-  const cleanDigits = whatsappNumber.replace(/\D/g, '') || '56998765432';
+  const cleanDigits = resolveEffectiveWhatsAppNumber(whatsappNumber);
   return `https://wa.me/${cleanDigits}?text=${encodeURIComponent(message)}`;
 }
 

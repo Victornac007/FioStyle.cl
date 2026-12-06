@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Copy,
   ExternalLink,
+  MessageCircle,
   Minus,
   Plus,
   ShoppingBag,
@@ -21,11 +22,13 @@ import type {
   UserProfile,
 } from '../types/store';
 import {
+  buildQuickCartWhatsAppMessage,
   buildWhatsAppOrderMessage,
   buildWhatsAppUrl,
   calculateCartTotals,
   calculateChangeDue,
   formatClp,
+  formatWhatsAppDisplayNumber,
   generateOrderNumber,
   getCartItemKey,
   validateCheckoutForm,
@@ -115,6 +118,28 @@ export function CartDrawer({
     [items, discountPercent],
   );
 
+  const whatsappDisplay = useMemo(
+    () => formatWhatsAppDisplayNumber(storeConfig.whatsappNumber),
+    [storeConfig.whatsappNumber],
+  );
+
+  const quickCartWhatsappMessage = useMemo(
+    () =>
+      buildQuickCartWhatsAppMessage(
+        items,
+        totals,
+        storeConfig,
+        customerTier?.title,
+        userProfile?.displayName,
+      ),
+    [items, totals, storeConfig, customerTier?.title, userProfile?.displayName],
+  );
+
+  const quickCartWhatsappUrl = useMemo(
+    () => buildWhatsAppUrl(storeConfig.whatsappNumber, quickCartWhatsappMessage),
+    [storeConfig.whatsappNumber, quickCartWhatsappMessage],
+  );
+
   const liveChange = useMemo(
     () => calculateChangeDue(totals.totalClp, form.exactPayment, form.cashBillAmountClp),
     [totals.totalClp, form.exactPayment, form.cashBillAmountClp],
@@ -192,6 +217,16 @@ export function CartDrawer({
       });
       onClearCart();
       setStep('confirmed');
+
+      // Launch WhatsApp with the full itemized order message
+      const launcher = document.createElement('a');
+      launcher.href = whatsappUrl;
+      launcher.target = '_blank';
+      launcher.rel = 'noopener noreferrer';
+      launcher.className = 'hidden';
+      document.body.appendChild(launcher);
+      launcher.click();
+      document.body.removeChild(launcher);
     } catch {
       setFormErrors({
         cart: 'No se pudo registrar el pedido en este momento. Intenta nuevamente.',
@@ -731,9 +766,11 @@ export function CartDrawer({
                       href={confirmedOrder.whatsappUrl}
                       target="_blank"
                       rel="noopener noreferrer"
+                      data-testid="confirmed-whatsapp-link"
                       className="w-full py-3.5 px-5 bg-primary text-on-primary text-sm font-medium flex items-center justify-center gap-2 hover:bg-primary-hover transition-colors"
                     >
-                      <span>Abrir WhatsApp y enviar pedido</span>
+                      <MessageCircle className="w-4 h-4" />
+                      <span>Abrir WhatsApp ({whatsappDisplay})</span>
                       <ExternalLink className="w-4 h-4" />
                     </a>
 
@@ -745,6 +782,15 @@ export function CartDrawer({
                       <Copy className="w-3.5 h-3.5" />
                       <span>{copied ? 'Mensaje copiado al portapapeles' : 'Copiar resumen del pedido'}</span>
                     </button>
+
+                    <div className="p-3.5 bg-canvas border border-line space-y-1.5">
+                      <p className="text-[11px] font-medium text-muted">
+                        Vista previa del mensaje enviado a {whatsappDisplay}:
+                      </p>
+                      <pre className="whitespace-pre-wrap font-sans text-xs text-ink-secondary leading-relaxed">
+                        {confirmedOrder.whatsappMessage}
+                      </pre>
+                    </div>
                   </div>
                 </div>
               )}
@@ -771,13 +817,26 @@ export function CartDrawer({
                 </div>
 
                 {step === 'cart' ? (
-                  <button
-                    type="button"
-                    onClick={() => setStep('checkout')}
-                    className="w-full py-3.5 px-5 bg-primary text-on-primary text-sm font-medium hover:bg-primary-hover transition-colors cursor-pointer"
-                  >
-                    Continuar al pago por WhatsApp
-                  </button>
+                  <div className="space-y-2">
+                    <a
+                      href={quickCartWhatsappUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      data-testid="direct-whatsapp-checkout"
+                      className="w-full py-3.5 px-5 bg-primary text-on-primary text-sm font-medium flex items-center justify-center gap-2 hover:bg-primary-hover transition-colors"
+                    >
+                      <MessageCircle className="w-4 h-4" />
+                      <span>Comprar por WhatsApp ({whatsappDisplay})</span>
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => setStep('checkout')}
+                      className="w-full py-2.5 px-4 bg-card border border-input text-xs font-medium text-ink hover:bg-surface transition-colors cursor-pointer"
+                    >
+                      Elegir transferencia o entrega en Metro primero
+                    </button>
+                  </div>
                 ) : (
                   <button
                     type="submit"
@@ -785,7 +844,7 @@ export function CartDrawer({
                     disabled={submitting}
                     className="w-full py-3.5 px-5 bg-primary text-on-primary text-sm font-medium hover:bg-primary-hover disabled:opacity-60 transition-colors cursor-pointer"
                   >
-                    {submitting ? 'Generando pedido...' : 'Confirmar pedido y generar WhatsApp'}
+                    {submitting ? 'Abriendo WhatsApp...' : `Confirmar y enviar por WhatsApp (${whatsappDisplay})`}
                   </button>
                 )}
               </div>

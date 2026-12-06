@@ -71,6 +71,7 @@ import {
 import {
   getCartItemKey,
   getCustomerTier,
+  resolveEffectiveWhatsAppNumber,
   resolveSelectedVariant,
 } from './utils/storeLogic';
 
@@ -113,7 +114,13 @@ function StoreApp() {
   const products = cloudProducts.length > 0 ? cloudProducts : SEED_PRODUCTS;
   const productCosts =
     Object.keys(cloudProductCosts).length > 0 ? cloudProductCosts : SEED_PRODUCT_COSTS;
-  const storeConfig = cloudConfig || DEFAULT_STORE_CONFIG;
+  const storeConfig: StoreConfig = useMemo(() => {
+    const base = cloudConfig || DEFAULT_STORE_CONFIG;
+    return {
+      ...base,
+      whatsappNumber: resolveEffectiveWhatsAppNumber(base.whatsappNumber),
+    };
+  }, [cloudConfig]);
   const rewards = cloudRewards.length > 0 ? cloudRewards : SEED_REWARDS;
   const instagramPosts = cloudInstagram.length > 0 ? cloudInstagram : SEED_INSTAGRAM_POSTS;
   const finances = cloudFinances.length > 0 ? cloudFinances : SEED_FINANCES;

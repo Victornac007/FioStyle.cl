@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildHeroShowcaseSlides,
+  buildQuickCartWhatsAppMessage,
   buildWhatsAppOrderMessage,
   buildWhatsAppUrl,
   calculateCartTotals,
@@ -10,13 +11,16 @@ import {
   calculatePointsEarned,
   deductProductStockForOrderItem,
   formatClp,
+  formatWhatsAppDisplayNumber,
   getCartItemKey,
   getCustomerTier,
   getEffectiveProductPriceRange,
   getEffectiveProductStock,
   getHeroSlotPair,
   isVerifiedAdminEmail,
+  OFFICIAL_WHATSAPP_NUMBER,
   resolveCatalogViewMode,
+  resolveEffectiveWhatsAppNumber,
   resolveSelectedVariant,
   validateCheckoutForm,
 } from './storeLogic';
@@ -132,8 +136,8 @@ test('buildWhatsAppOrderMessage and buildWhatsAppUrl include Metro station and c
   assert.ok(msg.includes('$40.000'));
   assert.ok(msg.includes('$11.100'));
 
-  const url = buildWhatsAppUrl('+56 9 9876 5432', msg);
-  assert.ok(url.startsWith('https://wa.me/56998765432?text='));
+  const url = buildWhatsAppUrl('+56 9 5039 2469', msg);
+  assert.ok(url.startsWith('https://wa.me/56950392469?text='));
 });
 
 test('loyalty points and customer tier progression work accurately', () => {
@@ -326,5 +330,42 @@ test('resolveCatalogViewMode defaults to compact and accepts large or compact', 
   assert.equal(resolveCatalogViewMode('compact'), 'compact');
   assert.equal(resolveCatalogViewMode(null), 'compact');
   assert.equal(resolveCatalogViewMode('invalid'), 'compact');
+});
+
+test('WhatsApp helpers normalize legacy placeholder to +56 9 5039 2469 and format full cart message', () => {
+  assert.equal(resolveEffectiveWhatsAppNumber('56998765432'), OFFICIAL_WHATSAPP_NUMBER);
+  assert.equal(resolveEffectiveWhatsAppNumber('+56 9 5039 2469'), '56950392469');
+  assert.equal(resolveEffectiveWhatsAppNumber(''), OFFICIAL_WHATSAPP_NUMBER);
+  assert.equal(formatWhatsAppDisplayNumber('56950392469'), '+56 9 5039 2469');
+
+  const msg = buildQuickCartWhatsAppMessage(
+    [
+      {
+        productId: 'prod-top-asimetrico',
+        variantId: 'var-top-marf-m',
+        variantName: 'Crema Marfil · M/L',
+        title: 'Top Asimétrico Drapeado',
+        sku: 'FIO-TP-001-MAR',
+        priceClp: 18990,
+        quantity: 2,
+        maxStock: 5,
+        image: '',
+      },
+    ],
+    { subtotalClp: 37980, discountClp: 3798, totalClp: 34182 },
+    { storeName: 'FioStyle.cl' },
+    'Nivel Esencial',
+    'Carmen Herrera',
+  );
+
+  assert.ok(msg.includes('2x Top Asimétrico Drapeado [Crema Marfil · M/L]'));
+  assert.ok(msg.includes('FIO-TP-001-MAR'));
+  assert.ok(msg.includes('$37.980'));
+  assert.ok(msg.includes('-$3.798'));
+  assert.ok(msg.includes('$34.182'));
+  assert.ok(msg.includes('Carmen Herrera'));
+
+  const url = buildWhatsAppUrl('+56 9 5039 2469', msg);
+  assert.ok(url.startsWith('https://wa.me/56950392469?text='));
 });
 
