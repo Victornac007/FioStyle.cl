@@ -1,14 +1,18 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Check, ChevronLeft, ChevronRight, Minus, Plus, ShoppingBag, X } from 'lucide-react';
-import type { Product } from '../types/store';
-import { formatClp } from '../utils/storeLogic';
+import type { Product, ProductVariant } from '../types/store';
+import {
+  formatClp,
+  getEffectiveProductStock,
+  resolveSelectedVariant,
+} from '../utils/storeLogic';
 import { SafeImage } from './SafeImage';
 
 interface ProductDetailModalProps {
   product: Product | null;
   onClose: () => void;
-  onAddToCart: (product: Product, quantity: number) => void;
+  onAddToCart: (product: Product, quantity: number, variant?: ProductVariant | null) => void;
 }
 
 export function ProductDetailModal({
@@ -18,9 +22,20 @@ export function ProductDetailModal({
 }: ProductDetailModalProps) {
   const [slideIndex, setSlideIndex] = useState(0);
   const [quantity, setQuantity] = useState(1);
+  const [selectedVariantId, setSelectedVariantId] = useState<string | null>(null);
 
   useEffect(() => {
-    setSlideIndex(0);
+    const initialVariant = product ? resolveSelectedVariant(product) : null;
+    setSelectedVariantId(initialVariant?.id ?? null);
+    setSlideIndex(
+      initialVariant &&
+        typeof initialVariant.imageIndex === 'number' &&
+        product &&
+        initialVariant.imageIndex >= 0 &&
+        initialVariant.imageIndex < product.images.length
+        ? initialVariant.imageIndex
+        : 0,
+    );
     setQuantity(1);
   }, [product?.id]);
 
@@ -43,7 +58,13 @@ export function ProductDetailModal({
 
   const images = product.images.length > 0 ? product.images : [''];
   const currentImage = images[Math.min(slideIndex, images.length - 1)];
-  const outOfStock = product.stock <= 0;
+  const variants = product.variants ?? [];
+  const activeVariant =
+    variants.length > 0 ? resolveSelectedVariant(product, selectedVariantId) : null;
+  const effectivePrice = activeVariant ? activeVariant.priceClp : product.priceClp;
+  const effectiveStock = activeVariant ? activeVariant.stock : getEffectiveProductStock(product);
+  const effectiveSku = activeVariant?.sku || product.sku;
+  const outOfStock = effectiveStock <= 0;
 
   return (
     <AnimatePresence>
@@ -147,17 +168,17 @@ export function ProductDetailModal({
           {/* Right: Contiguous Purchase Module */}
           <div className="lg:col-span-6 p-6 sm:p-8 flex flex-col justify-between gap-6">
             <div>
-              <div className="flex items-center gap-2 text-xs text-muted mb-3">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-muted mb-3">
                 <span>{product.category}</span>
                 <span aria-hidden="true">·</span>
-                <span className="font-mono">{product.sku}</span>
+                <span className="font-mono">{effectiveSku}</span>
                 <span aria-hidden="true">·</span>
                 <span className={outOfStock ? 'text-error font-medium' : 'text-accent-ink font-medium'}>
                   {outOfStock
                     ? 'Agotado'
-                    : product.stock <= product.minStock
-                      ? `Últimas ${product.stock} uds`
-                      : `${product.stock} disponibles`}
+                    : effectiveStock <= product.minStock
+                      ? `Últimas ${effectiveStock} uds`
+                      : `${effectiveStock} disponibles`}
                 </span>
               </div>
 
@@ -166,12 +187,73 @@ export function ProductDetailModal({
               </h2>
 
               <p className="font-mono text-2xl font-medium text-ink tabular-nums mb-5">
-                {formatClp(product.priceClp)}
+                {formatClp(effectivePrice)}
               </p>
 
               <p className="text-sm text-muted leading-relaxed mb-6">
                 {product.description}
               </p>
+
+              {variants.length > 0 && (
+                <div className="border-t border-line pt-5 mb-6 space-y-2.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-ink">Variante / Talla</span>
+                    {activeVariant && (
+                      <span className="text-muted">{activeVariant.name}</span>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {variants.map((variant) => {
+                      const isSelected = activeVariant?.id === variant.id;
+                      const variantOut = variant.stock <= 0;
+                      return (
+                        <button
+                          key={variant.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedVariantId(variant.id);
+                            setQuantity(1);
+                            if (
+                              typeof variant.imageIndex === 'number' &&
+                              variant.imageIndex >= 0 &&
+                              variant.imageIndex < images.length
+                            ) {
+                              setSlideIndex(variant.imageIndex);
+                            }
+                          }}
+                          aria-pressed={isSelected}
+                          className={`inline-flex items-center gap-2 px-3 py-2 text-xs font-medium border transition-colors cursor-pointer ${
+                            isSelected
+                              ? 'border-primary bg-primary text-on-primary'
+                              : 'border-line bg-canvas text-ink hover:border-primary'
+                          } ${variantOut ? 'opacity-60' : ''}`}
+                        >
+                          {variant.colorHex && (
+                            <svg
+                              className="w-3 h-3 shrink-0"
+                              viewBox="0 0 12 12"
+                              aria-hidden="true"
+                            >
+                              <circle
+                                cx="6"
+                                cy="6"
+                                r="5"
+                                fill={variant.colorHex}
+                                stroke="currentColor"
+                                strokeOpacity="0.3"
+                              />
+                            </svg>
+                          )}
+                          <span>{variant.name}</span>
+                          {variantOut && (
+                            <span className="text-[10px] opacity-80">(Agotado)</span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               {product.features.length > 0 && (
                 <div className="border-t border-line pt-5">
@@ -206,7 +288,7 @@ export function ProductDetailModal({
                     <span className="px-4 font-mono text-sm tabular-nums text-ink">{quantity}</span>
                     <button
                       type="button"
-                      onClick={() => setQuantity((q) => Math.min(product.stock, q + 1))}
+                      onClick={() => setQuantity((q) => Math.min(effectiveStock, q + 1))}
                       aria-label="Aumentar cantidad"
                       className="p-2.5 text-ink hover:bg-surface transition-colors cursor-pointer"
                     >
@@ -220,7 +302,7 @@ export function ProductDetailModal({
                 type="button"
                 disabled={outOfStock}
                 onClick={() => {
-                  onAddToCart(product, quantity);
+                  onAddToCart(product, quantity, activeVariant);
                   onClose();
                 }}
                 className="w-full py-3.5 px-6 bg-primary text-on-primary text-sm font-medium flex items-center justify-center gap-2 hover:bg-primary-hover disabled:bg-surface disabled:text-muted disabled:cursor-not-allowed transition-colors cursor-pointer"
@@ -228,8 +310,8 @@ export function ProductDetailModal({
                 <ShoppingBag className="w-4 h-4" />
                 <span>
                   {outOfStock
-                    ? 'Prenda agotada'
-                    : `Agregar a la bolsa — ${formatClp(product.priceClp * quantity)}`}
+                    ? 'Variante agotada'
+                    : `Agregar a la bolsa — ${formatClp(effectivePrice * quantity)}`}
                 </span>
               </button>
 

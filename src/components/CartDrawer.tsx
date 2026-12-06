@@ -27,6 +27,7 @@ import {
   calculateChangeDue,
   formatClp,
   generateOrderNumber,
+  getCartItemKey,
   validateCheckoutForm,
 } from '../utils/storeLogic';
 import { SafeImage } from './SafeImage';
@@ -39,8 +40,8 @@ interface CartDrawerProps {
   customerTier: RewardBenefit | null;
   isAuthenticated: boolean;
   onClose: () => void;
-  onUpdateQty: (productId: string, qty: number) => void;
-  onRemoveItem: (productId: string) => void;
+  onUpdateQty: (cartKey: string, qty: number) => void;
+  onRemoveItem: (cartKey: string) => void;
   onClearCart: () => void;
   onPersistOrder: (orderPayload: Omit<Order, 'id' | 'createdAt' | 'updatedAt'>) => Promise<void>;
   onPromptSignIn: () => void;
@@ -147,6 +148,8 @@ export function CartDrawer({
       customerEmail: form.customerEmail.trim(),
       items: items.map((item) => ({
         productId: item.productId,
+        ...(item.variantId ? { variantId: item.variantId } : {}),
+        ...(item.variantName ? { variantName: item.variantName } : {}),
         title: item.title,
         sku: item.sku,
         priceClp: item.priceClp,
@@ -303,66 +306,76 @@ export function CartDrawer({
                       )}
 
                       <ul className="divide-y divide-line-soft">
-                        {items.map((item) => (
-                          <li key={item.productId} className="py-4 flex gap-4">
-                            <div className="w-16 h-20 bg-surface shrink-0 overflow-hidden">
-                              <SafeImage
-                                src={item.image}
-                                alt={item.title}
-                                className="w-full h-full object-cover object-top"
-                              />
-                            </div>
-                            <div className="flex-1 min-w-0">
-                              <div className="flex items-start justify-between gap-2">
-                                <h3 className="text-sm font-medium text-ink truncate">
-                                  {item.title}
-                                </h3>
-                                <button
-                                  type="button"
-                                  onClick={() => onRemoveItem(item.productId)}
-                                  aria-label={`Quitar ${item.title}`}
-                                  className="text-subtle hover:text-error transition-colors cursor-pointer"
-                                >
-                                  <Trash2 className="w-4 h-4" />
-                                </button>
+                        {items.map((item) => {
+                          const cartKey = getCartItemKey(item);
+                          return (
+                            <li key={cartKey} className="py-4 flex gap-4">
+                              <div className="w-16 h-20 bg-surface shrink-0 overflow-hidden">
+                                <SafeImage
+                                  src={item.image}
+                                  alt={item.title}
+                                  className="w-full h-full object-cover object-top"
+                                />
                               </div>
-                              <p className="font-mono text-xs text-muted mt-0.5 tabular-nums">
-                                {formatClp(item.priceClp)} c/u
-                              </p>
-                              <div className="mt-3 flex items-center justify-between">
-                                <div className="inline-flex items-center border border-line">
+                              <div className="flex-1 min-w-0">
+                                <div className="flex items-start justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <h3 className="text-sm font-medium text-ink truncate">
+                                      {item.title}
+                                    </h3>
+                                    {item.variantName && (
+                                      <p className="text-xs text-accent-ink mt-0.5 truncate">
+                                        {item.variantName}
+                                      </p>
+                                    )}
+                                  </div>
                                   <button
                                     type="button"
-                                    onClick={() => onUpdateQty(item.productId, item.quantity - 1)}
-                                    aria-label={`Disminuir cantidad de ${item.title}`}
-                                    className="px-2 py-1 text-ink hover:bg-surface cursor-pointer"
+                                    onClick={() => onRemoveItem(cartKey)}
+                                    aria-label={`Quitar ${item.title}${item.variantName ? ` (${item.variantName})` : ''}`}
+                                    className="text-subtle hover:text-error transition-colors cursor-pointer"
                                   >
-                                    <Minus className="w-3.5 h-3.5" />
-                                  </button>
-                                  <span className="px-3 font-mono text-xs tabular-nums text-ink">
-                                    {item.quantity}
-                                  </span>
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      onUpdateQty(
-                                        item.productId,
-                                        Math.min(item.maxStock, item.quantity + 1),
-                                      )
-                                    }
-                                    aria-label={`Aumentar cantidad de ${item.title}`}
-                                    className="px-2 py-1 text-ink hover:bg-surface cursor-pointer"
-                                  >
-                                    <Plus className="w-3.5 h-3.5" />
+                                    <Trash2 className="w-4 h-4" />
                                   </button>
                                 </div>
-                                <span className="font-mono text-sm font-medium text-ink tabular-nums">
-                                  {formatClp(item.priceClp * item.quantity)}
-                                </span>
+                                <p className="font-mono text-xs text-muted mt-0.5 tabular-nums">
+                                  {formatClp(item.priceClp)} c/u
+                                </p>
+                                <div className="mt-3 flex items-center justify-between">
+                                  <div className="inline-flex items-center border border-line">
+                                    <button
+                                      type="button"
+                                      onClick={() => onUpdateQty(cartKey, item.quantity - 1)}
+                                      aria-label={`Disminuir cantidad de ${item.title}`}
+                                      className="px-2 py-1 text-ink hover:bg-surface cursor-pointer"
+                                    >
+                                      <Minus className="w-3.5 h-3.5" />
+                                    </button>
+                                    <span className="px-3 font-mono text-xs tabular-nums text-ink">
+                                      {item.quantity}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        onUpdateQty(
+                                          cartKey,
+                                          Math.min(item.maxStock, item.quantity + 1),
+                                        )
+                                      }
+                                      aria-label={`Aumentar cantidad de ${item.title}`}
+                                      className="px-2 py-1 text-ink hover:bg-surface cursor-pointer"
+                                    >
+                                      <Plus className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                  <span className="font-mono text-sm font-medium text-ink tabular-nums">
+                                    {formatClp(item.priceClp * item.quantity)}
+                                  </span>
+                                </div>
                               </div>
-                            </div>
-                          </li>
-                        ))}
+                            </li>
+                          );
+                        })}
                       </ul>
                     </div>
                   )}

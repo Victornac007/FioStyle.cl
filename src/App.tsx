@@ -55,6 +55,7 @@ import type {
   Order,
   Product,
   ProductCost,
+  ProductVariant,
   RewardBenefit,
   StoreConfig,
   StoreThemeId,
@@ -67,7 +68,11 @@ import {
   resolveStoreTheme,
   type ColorMode,
 } from './data/themes';
-import { getCustomerTier } from './utils/storeLogic';
+import {
+  getCartItemKey,
+  getCustomerTier,
+  resolveSelectedVariant,
+} from './utils/storeLogic';
 
 function StoreApp() {
   // Auth state
@@ -285,37 +290,64 @@ function StoreApp() {
     [cartItems],
   );
 
-  const handleAddToCart = (product: Product, quantity = 1) => {
-    if (product.stock <= 0) return;
+  const handleAddToCart = (
+    product: Product,
+    quantity = 1,
+    variant?: ProductVariant | null,
+  ) => {
+    const activeVariant = variant ?? resolveSelectedVariant(product);
+    const availableStock = activeVariant ? activeVariant.stock : product.stock;
+    if (availableStock <= 0) return;
+
+    const cartKey = getCartItemKey({
+      productId: product.id,
+      variantId: activeVariant?.id,
+    });
+    const unitPrice = activeVariant ? activeVariant.priceClp : product.priceClp;
+    const effectiveSku = activeVariant?.sku || product.sku;
+    const variantImage =
+      activeVariant &&
+      typeof activeVariant.imageIndex === 'number' &&
+      product.images[activeVariant.imageIndex]
+        ? product.images[activeVariant.imageIndex]
+        : product.images[0] || '';
+
     setCartItems((prev) => {
-      const existing = prev.find((i) => i.productId === product.id);
+      const existing = prev.find((i) => getCartItemKey(i) === cartKey);
       if (existing) {
-        const nextQty = Math.min(product.stock, existing.quantity + quantity);
-        return prev.map((i) => (i.productId === product.id ? { ...i, quantity: nextQty } : i));
+        const nextQty = Math.min(availableStock, existing.quantity + quantity);
+        return prev.map((i) => (getCartItemKey(i) === cartKey ? { ...i, quantity: nextQty } : i));
       }
       return [
         ...prev,
         {
           productId: product.id,
+          ...(activeVariant
+            ? { variantId: activeVariant.id, variantName: activeVariant.name }
+            : {}),
           title: product.title,
-          sku: product.sku,
-          priceClp: product.priceClp,
-          quantity: Math.min(product.stock, quantity),
-          maxStock: product.stock,
-          image: product.images[0] || '',
+          sku: effectiveSku,
+          priceClp: unitPrice,
+          quantity: Math.min(availableStock, quantity),
+          maxStock: availableStock,
+          image: variantImage,
         },
       ];
     });
-    showToast(`"${product.title}" agregado a tu bolsa.`);
+    showToast(
+      activeVariant
+        ? `"${product.title} (${activeVariant.name})" agregado a tu bolsa.`
+        : `"${product.title}" agregado a tu bolsa.`,
+    );
   };
 
-  const handleUpdateCartQty = (productId: string, qty: number) => {
+  const handleUpdateCartQty = (cartKey: string, qty: number) => {
     if (qty <= 0) {
-      setCartItems((prev) => prev.filter((i) => i.productId !== productId));
+      setCartItems((prev) => prev.filter((i) => getCartItemKey(i) !== cartKey));
       return;
     }
     setCartItems((prev) =>
-      prev.map((i) => (i.productId === productId ? { ...i, quantity: qty } : i)),
+      prev.map((i) => (getCartItemKey(i) === cartKey ? { ...i, quantity: qty } : i)),
     );
   };
 
@@ -448,7 +480,7 @@ function StoreApp() {
             isAdmin={isAdmin}
             userProfile={userProfile}
             onSelectProduct={setSelectedProduct}
-            onQuickAdd={(p) => handleAddToCart(p, 1)}
+            onQuickAdd={(p, variant) => handleAddToCart(p, 1, variant)}
             onOpenAccount={() => setAccountOpen(true)}
             onOpenAdmin={() => setActiveView('admin')}
           />
@@ -469,8 +501,8 @@ function StoreApp() {
           isAuthenticated={Boolean(firebaseUser)}
           onClose={() => setCartOpen(false)}
           onUpdateQty={handleUpdateCartQty}
-          onRemoveItem={(productId) =>
-            setCartItems((prev) => prev.filter((i) => i.productId !== productId))
+          onRemoveItem={(cartKey) =>
+            setCartItems((prev) => prev.filter((i) => getCartItemKey(i) !== cartKey))
           }
           onClearCart={() => setCartItems([])}
           onPersistOrder={async (payload) => {

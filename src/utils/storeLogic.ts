@@ -1,13 +1,16 @@
 import {
   ADMIN_EMAILS,
   type CartItem,
+  type CatalogViewMode,
   type CheckoutFormInput,
   type CheckoutValidationResult,
   type FinanceEntry,
   type FinancialSummary,
   type Order,
+  type OrderItem,
   type Product,
   type ProductCost,
+  type ProductVariant,
   type RewardBenefit,
   type StoreConfig,
 } from '../types/store';
@@ -151,10 +154,10 @@ export function buildWhatsAppOrderMessage(
     `Hola ${storeConfig.storeName}, quiero confirmar mi pedido *#${order.orderNumber}*:`,
     '',
     '*Productos:*',
-    ...order.items.map(
-      (item) =>
-        `• ${item.quantity}x ${item.title} (${formatClp(item.priceClp * item.quantity)})`,
-    ),
+    ...order.items.map((item) => {
+      const variantLabel = item.variantName ? ` [${item.variantName}]` : '';
+      return `• ${item.quantity}x ${item.title}${variantLabel} (${formatClp(item.priceClp * item.quantity)})`;
+    }),
     '',
     `Subtotal: ${formatClp(order.subtotalClp)}`,
   ];
@@ -250,16 +253,16 @@ export function calculateFinancialSummary(
   const netProfitClp = totalRevenueClp - totalExpensesClp - estimatedCogsClp;
 
   const inventoryRetailValueClp = products.reduce(
-    (sum, p) => sum + Math.max(0, p.priceClp) * Math.max(0, p.stock),
+    (sum, p) => sum + Math.max(0, p.priceClp) * getEffectiveProductStock(p),
     0,
   );
 
   const inventoryCostValueClp = products.reduce((sum, p) => {
     const unitCost = productCosts[p.id]?.unitCostClp ?? Math.round(p.priceClp * 0.45);
-    return sum + unitCost * Math.max(0, p.stock);
+    return sum + unitCost * getEffectiveProductStock(p);
   }, 0);
 
-  const lowStockCount = products.filter((p) => p.active && p.stock <= p.minStock).length;
+  const lowStockCount = products.filter((p) => p.active && getEffectiveProductStock(p) <= p.minStock).length;
   const pendingOrdersCount = orders.filter((o) => o.status === 'pendiente').length;
   const completedOrdersCount = orders.filter(
     (o) => o.status === 'confirmado' || o.status === 'entregado',
@@ -341,5 +344,66 @@ export function getHeroSlotPair(
     primary,
     secondary: slides[secondaryIndex],
   };
+}
+
+export function getCartItemKey(item: Pick<CartItem, 'productId' | 'variantId'>): string {
+  return `${item.productId}::${item.variantId || 'default'}`;
+}
+
+export function getEffectiveProductStock(product: Product): number {
+  if (product.variants && product.variants.length > 0) {
+    return product.variants.reduce((sum, v) => sum + Math.max(0, Number(v.stock) || 0), 0);
+  }
+  return Math.max(0, Number(product.stock) || 0);
+}
+
+export function getEffectiveProductPriceRange(product: Product): {
+  minPriceClp: number;
+  maxPriceClp: number;
+  hasRange: boolean;
+} {
+  if (product.variants && product.variants.length > 0) {
+    const prices = product.variants.map((v) => Math.max(0, Number(v.priceClp) || 0));
+    const minPriceClp = Math.min(...prices);
+    const maxPriceClp = Math.max(...prices);
+    return { minPriceClp, maxPriceClp, hasRange: minPriceClp !== maxPriceClp };
+  }
+  const base = Math.max(0, Number(product.priceClp) || 0);
+  return { minPriceClp: base, maxPriceClp: base, hasRange: false };
+}
+
+export function resolveSelectedVariant(
+  product: Product,
+  variantId?: string | null,
+): ProductVariant | null {
+  const variants = product.variants ?? [];
+  if (variants.length === 0) return null;
+  if (variantId) {
+    const matched = variants.find((v) => v.id === variantId);
+    if (matched) return matched;
+  }
+  return variants.find((v) => v.stock > 0) || variants[0];
+}
+
+export function deductProductStockForOrderItem(
+  product: Product,
+  item: Pick<OrderItem, 'variantId' | 'quantity'>,
+): { nextStock: number; nextVariants?: ProductVariant[] } {
+  const qty = Math.max(0, Number(item.quantity) || 0);
+  if (product.variants && product.variants.length > 0) {
+    const hasMatch = Boolean(item.variantId && product.variants.some((v) => v.id === item.variantId));
+    if (hasMatch) {
+      const nextVariants = product.variants.map((v) =>
+        v.id === item.variantId ? { ...v, stock: Math.max(0, v.stock - qty) } : v,
+      );
+      const nextStock = nextVariants.reduce((sum, v) => sum + Math.max(0, v.stock), 0);
+      return { nextStock, nextVariants };
+    }
+  }
+  return { nextStock: Math.max(0, product.stock - qty) };
+}
+
+export function resolveCatalogViewMode(value: unknown): CatalogViewMode {
+  return value === 'large' || value === 'compact' ? value : 'compact';
 }
 

@@ -54,7 +54,7 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'title', 'sku', 'category', 'description', 'features',
-          'priceClp', 'stock', 'minStock', 'images', 'featured',
+          'priceClp', 'stock', 'minStock', 'images', 'variants', 'featured',
           'active', 'createdBy', 'createdAt', 'updatedAt'
         ]) &&
         data.title is string && data.title.size() >= 2 && data.title.size() <= 120 &&
@@ -68,6 +68,11 @@ service cloud.firestore {
         data.minStock is number && data.minStock >= 0 && data.minStock <= 10000 &&
         data.images is list && data.images.size() >= 1 && data.images.size() <= 6 &&
         data.images[0] is string && data.images[0].size() >= 5 && data.images[0].size() <= 180000 &&
+        (!('variants' in data) || (
+          data.variants is list &&
+          data.variants.size() <= 24 &&
+          (data.variants.size() == 0 || data.variants[0] is map)
+        )) &&
         data.featured is bool &&
         data.active is bool &&
         data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
@@ -256,7 +261,7 @@ service cloud.firestore {
         isAdmin() &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'title', 'sku', 'category', 'description', 'features',
-          'priceClp', 'stock', 'minStock', 'images', 'featured',
+          'priceClp', 'stock', 'minStock', 'images', 'variants', 'featured',
           'active', 'updatedAt'
         ]);
       allow delete: if isVerifiedUser() && isValidId(productId) && isAdmin();

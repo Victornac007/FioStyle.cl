@@ -21,6 +21,7 @@ export const SCHEMA_LIMITS = {
   PRODUCT_FEATURES_MAX: 12,
   PRODUCT_FEATURE_LEN_MAX: 160,
   PRODUCT_IMAGES_MAX: 6,
+  PRODUCT_VARIANTS_MAX: 24,
   PRODUCT_IMAGE_STR_MAX: 175000,
   ORDER_ITEMS_MAX: 25,
   NOTES_MAX: 300,
@@ -32,7 +33,18 @@ export const SCHEMA_LIMITS = {
   FINANCE_DESC_MAX: 240,
 } as const;
 
+export type CatalogViewMode = 'large' | 'compact';
 export type ProductCategory = 'Todos' | 'Tops' | 'Blusas' | 'Vestidos' | 'Básicos';
+
+export interface ProductVariant {
+  id: string;
+  name: string;
+  sku: string;
+  priceClp: number;
+  stock: number;
+  colorHex?: string;
+  imageIndex?: number;
+}
 
 export interface Product {
   id: string;
@@ -45,6 +57,7 @@ export interface Product {
   stock: number;
   minStock: number;
   images: string[];
+  variants?: ProductVariant[];
   featured: boolean;
   active: boolean;
   createdBy: string;
@@ -113,6 +126,8 @@ export interface UserProfile {
 
 export interface CartItem {
   productId: string;
+  variantId?: string;
+  variantName?: string;
   title: string;
   sku: string;
   priceClp: number;
@@ -126,6 +141,8 @@ export type OrderStatus = 'pendiente' | 'confirmado' | 'entregado' | 'cancelado'
 
 export interface OrderItem {
   productId: string;
+  variantId?: string;
+  variantName?: string;
   title: string;
   sku: string;
   priceClp: number;

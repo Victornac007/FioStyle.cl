@@ -9,9 +9,14 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { SCHEMA_LIMITS, type Product, type ProductCost } from '../../types/store';
+import {
+  SCHEMA_LIMITS,
+  type Product,
+  type ProductCost,
+  type ProductVariant,
+} from '../../types/store';
 import { captureVideoFrameToDataUrl, compressImageFileToDataUrl } from '../../utils/imageCapture';
-import { formatClp } from '../../utils/storeLogic';
+import { formatClp, generateSafeId } from '../../utils/storeLogic';
 import { SafeImage } from '../SafeImage';
 
 interface CameraProductFormProps {
@@ -31,6 +36,8 @@ interface CameraProductFormProps {
     stock: number;
     minStock: number;
     images: string[];
+    variants?: ProductVariant[];
+    hadVariants?: boolean;
     featured: boolean;
     active: boolean;
   }) => Promise<void>;
@@ -58,6 +65,9 @@ export function CameraProductForm({
 
   const [features, setFeatures] = useState<string[]>(
     editingProduct?.features?.length ? editingProduct.features : [''],
+  );
+  const [variants, setVariants] = useState<ProductVariant[]>(
+    editingProduct?.variants?.length ? editingProduct.variants : [],
   );
   const [images, setImages] = useState<string[]>(editingProduct?.images || []);
   const [previewIdx, setPreviewIdx] = useState(0);
@@ -197,6 +207,12 @@ export function CameraProductForm({
       return;
     }
 
+    const validVariants = variants.filter((v) => v.name.trim().length > 0);
+    const totalVariantStock =
+      validVariants.length > 0
+        ? validVariants.reduce((sum, v) => sum + Math.max(0, Number(v.stock) || 0), 0)
+        : Math.max(0, Number(stock) || 0);
+
     stopCamera();
     setSaving(true);
     try {
@@ -210,19 +226,28 @@ export function CameraProductForm({
         priceClp: Math.max(0, Number(priceClp) || 0),
         unitCostClp: Math.max(0, Number(unitCostClp) || 0),
         supplier: supplier.trim(),
-        stock: Math.max(0, Number(stock) || 0),
+        stock: totalVariantStock,
         minStock: Math.max(0, Number(minStock) || 0),
         images,
+        variants: validVariants,
+        hadVariants: Boolean(editingProduct?.variants?.length),
         featured,
         active,
       });
     } catch {
-      setFormError('Error al guardar el producto. Verifica tu sesión de administrador.');
+      setFormError(
+        'Error al guardar el producto. Verifica tu sesión de administrador y que las reglas de Firestore estén actualizadas.',
+      );
     } finally {
       setSaving(false);
     }
   };
 
+  const hasVariants = variants.length > 0;
+  const combinedVariantStock = variants.reduce(
+    (sum, v) => sum + Math.max(0, Number(v.stock) || 0),
+    0,
+  );
   const unitMargin = Math.max(0, priceClp - unitCostClp);
   const marginPercent = priceClp > 0 ? Math.round((unitMargin / priceClp) * 100) : 0;
 
@@ -500,16 +525,19 @@ export function CameraProductForm({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
               <label htmlFor="prod-stock" className="block text-xs text-muted mb-1">
-                Stock actual
+                {hasVariants ? 'Stock total (variantes)' : 'Stock actual'}
               </label>
               <input
                 id="prod-stock"
                 type="number"
                 min={0}
                 required
-                value={stock}
+                readOnly={hasVariants}
+                value={hasVariants ? combinedVariantStock : stock}
                 onChange={(e) => setStock(Number(e.target.value) || 0)}
-                className="w-full px-3.5 py-2.5 text-sm font-mono tabular-nums bg-card text-ink border border-input focus:outline-none focus:border-primary"
+                className={`w-full px-3.5 py-2.5 text-sm font-mono tabular-nums border border-input focus:outline-none focus:border-primary ${
+                  hasVariants ? 'bg-surface text-muted cursor-not-allowed' : 'bg-card text-ink'
+                }`}
               />
             </div>
 
@@ -604,6 +632,169 @@ export function CameraProductForm({
                 </div>
               ))}
             </div>
+          </div>
+
+          {/* Product Variants Builder (colors, sizes, independent stock/SKU/price) */}
+          <div className="space-y-2.5 border-t border-line pt-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <span className="text-xs font-medium text-ink block">
+                  Variantes del producto (color, talla o versión)
+                </span>
+                <span className="text-[11px] text-muted">
+                  Si agregas variantes, el stock total se calcula automáticamente desde cada variante.
+                </span>
+              </div>
+              {variants.length < SCHEMA_LIMITS.PRODUCT_VARIANTS_MAX && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setVariants((prev) => [
+                      ...prev,
+                      {
+                        id: generateSafeId('var'),
+                        name: '',
+                        sku: `${sku.trim() || 'FIO'}-V${prev.length + 1}`,
+                        priceClp: Math.max(0, Number(priceClp) || 0),
+                        stock: 3,
+                        colorHex: '#472A00',
+                        imageIndex: 0,
+                      },
+                    ])
+                  }
+                  className="inline-flex items-center gap-1 text-xs text-accent-ink font-medium hover:underline cursor-pointer shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Agregar variante</span>
+                </button>
+              )}
+            </div>
+
+            {variants.length > 0 && (
+              <div className="space-y-2.5">
+                {variants.map((variant, idx) => (
+                  <div key={variant.id} className="p-3 bg-canvas border border-line space-y-2.5">
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={variant.name}
+                        onChange={(e) =>
+                          setVariants((prev) =>
+                            prev.map((item, i) =>
+                              i === idx ? { ...item, name: e.target.value } : item,
+                            ),
+                          )
+                        }
+                        placeholder={`Nombre variante ${idx + 1} (ej. Crema Marfil · M/L)`}
+                        aria-label={`Nombre de la variante ${idx + 1}`}
+                        className="flex-1 px-3 py-1.5 text-xs bg-card text-ink placeholder:text-subtle border border-input focus:outline-none focus:border-primary"
+                      />
+                      <label className="inline-flex items-center gap-1.5 px-2 py-1 bg-card border border-input text-[11px] text-muted cursor-pointer">
+                        <span>Color</span>
+                        <input
+                          type="color"
+                          value={variant.colorHex || '#472A00'}
+                          onChange={(e) =>
+                            setVariants((prev) =>
+                              prev.map((item, i) =>
+                                i === idx ? { ...item, colorHex: e.target.value } : item,
+                              ),
+                            )
+                          }
+                          aria-label={`Color de la variante ${idx + 1}`}
+                          className="w-5 h-5 p-0 border-0 bg-transparent cursor-pointer"
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setVariants((prev) => prev.filter((_, i) => i !== idx))
+                        }
+                        aria-label={`Eliminar variante ${idx + 1}`}
+                        className="p-1.5 text-subtle hover:text-error cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      <div>
+                        <label className="block text-[11px] text-muted mb-1">SKU variante</label>
+                        <input
+                          type="text"
+                          value={variant.sku}
+                          onChange={(e) =>
+                            setVariants((prev) =>
+                              prev.map((item, i) =>
+                                i === idx ? { ...item, sku: e.target.value } : item,
+                              ),
+                            )
+                          }
+                          className="w-full px-2.5 py-1.5 text-xs font-mono bg-card text-ink border border-input focus:outline-none focus:border-primary"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-muted mb-1">Precio CLP</label>
+                        <input
+                          type="number"
+                          min={0}
+                          step={100}
+                          value={variant.priceClp}
+                          onChange={(e) =>
+                            setVariants((prev) =>
+                              prev.map((item, i) =>
+                                i === idx
+                                  ? { ...item, priceClp: Math.max(0, Number(e.target.value) || 0) }
+                                  : item,
+                              ),
+                            )
+                          }
+                          className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-card text-ink border border-input focus:outline-none focus:border-primary"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-muted mb-1">Stock</label>
+                        <input
+                          type="number"
+                          min={0}
+                          value={variant.stock}
+                          onChange={(e) =>
+                            setVariants((prev) =>
+                              prev.map((item, i) =>
+                                i === idx
+                                  ? { ...item, stock: Math.max(0, Number(e.target.value) || 0) }
+                                  : item,
+                              ),
+                            )
+                          }
+                          className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-card text-ink border border-input focus:outline-none focus:border-primary"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-muted mb-1">Foto asociada</label>
+                        <select
+                          value={variant.imageIndex ?? 0}
+                          onChange={(e) =>
+                            setVariants((prev) =>
+                              prev.map((item, i) =>
+                                i === idx ? { ...item, imageIndex: Number(e.target.value) || 0 } : item,
+                              ),
+                            )
+                          }
+                          className="w-full px-2.5 py-1.5 text-xs bg-card text-ink border border-input focus:outline-none focus:border-primary"
+                        >
+                          {Array.from({ length: Math.max(1, images.length) }).map((_, imgIdx) => (
+                            <option key={imgIdx} value={imgIdx}>
+                              {imgIdx === 0 ? 'Foto 1 (Portada)' : `Foto ${imgIdx + 1}`}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-6 pt-2 text-xs text-ink">

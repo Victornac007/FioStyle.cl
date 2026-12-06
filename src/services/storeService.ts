@@ -31,11 +31,16 @@ import {
   type OrderStatus,
   type Product,
   type ProductCost,
+  type ProductVariant,
   type RewardBenefit,
   type StoreConfig,
   type UserProfile,
 } from '../types/store';
-import { calculatePointsEarned, generateSafeId } from '../utils/storeLogic';
+import {
+  calculatePointsEarned,
+  deductProductStockForOrderItem,
+  generateSafeId,
+} from '../utils/storeLogic';
 
 function clampStr(value: string, max: number): string {
   return (value ?? '').trim().slice(0, max);
@@ -274,6 +279,8 @@ export async function saveProductWithCost(
     stock: number;
     minStock: number;
     images: string[];
+    variants?: ProductVariant[];
+    hadVariants?: boolean;
     featured: boolean;
     active: boolean;
   },
@@ -286,6 +293,27 @@ export async function saveProductWithCost(
   const cleanImages = payload.images
     .filter((img) => img && img.length <= SCHEMA_LIMITS.PRODUCT_IMAGE_STR_MAX)
     .slice(0, SCHEMA_LIMITS.PRODUCT_IMAGES_MAX);
+  const cleanSku = sanitizeSku(payload.sku);
+
+  const cleanVariants: ProductVariant[] = (payload.variants ?? [])
+    .filter((v) => clampStr(v.name, 60).length > 0)
+    .slice(0, SCHEMA_LIMITS.PRODUCT_VARIANTS_MAX)
+    .map((v, idx) => ({
+      id: v.id || generateSafeId('var'),
+      name: clampStr(v.name, 60),
+      sku: sanitizeSku(v.sku || `${cleanSku}-V${idx + 1}`),
+      priceClp: Math.max(0, Math.round(Number(v.priceClp) || payload.priceClp)),
+      stock: Math.max(0, Math.round(Number(v.stock) || 0)),
+      ...(v.colorHex && /^#[0-9A-Fa-f]{6}$/.test(v.colorHex) ? { colorHex: v.colorHex } : {}),
+      ...(typeof v.imageIndex === 'number' && v.imageIndex >= 0 && v.imageIndex < cleanImages.length
+        ? { imageIndex: Math.trunc(v.imageIndex) }
+        : {}),
+    }));
+
+  const effectiveStock =
+    cleanVariants.length > 0
+      ? cleanVariants.reduce((sum, v) => sum + v.stock, 0)
+      : Math.max(0, Math.round(payload.stock));
 
   const productRef = doc(db, 'products', productId);
   const costRef = doc(db, 'product_costs', productId);
@@ -294,14 +322,15 @@ export async function saveProductWithCost(
     if (payload.id) {
       await updateDoc(productRef, {
         title: clampStr(payload.title, SCHEMA_LIMITS.PRODUCT_TITLE_MAX),
-        sku: sanitizeSku(payload.sku),
+        sku: cleanSku,
         category: clampStr(payload.category, SCHEMA_LIMITS.PRODUCT_CATEGORY_MAX),
         description: clampStr(payload.description, SCHEMA_LIMITS.PRODUCT_DESC_MAX),
         features: cleanFeatures,
         priceClp: Math.max(0, Math.round(payload.priceClp)),
-        stock: Math.max(0, Math.round(payload.stock)),
+        stock: effectiveStock,
         minStock: Math.max(0, Math.round(payload.minStock)),
         images: cleanImages,
+        ...(cleanVariants.length > 0 || payload.hadVariants ? { variants: cleanVariants } : {}),
         featured: Boolean(payload.featured),
         active: Boolean(payload.active),
         updatedAt: serverTimestamp(),
@@ -309,14 +338,15 @@ export async function saveProductWithCost(
     } else {
       await setDoc(productRef, {
         title: clampStr(payload.title, SCHEMA_LIMITS.PRODUCT_TITLE_MAX),
-        sku: sanitizeSku(payload.sku),
+        sku: cleanSku,
         category: clampStr(payload.category, SCHEMA_LIMITS.PRODUCT_CATEGORY_MAX),
         description: clampStr(payload.description, SCHEMA_LIMITS.PRODUCT_DESC_MAX),
         features: cleanFeatures,
         priceClp: Math.max(0, Math.round(payload.priceClp)),
-        stock: Math.max(0, Math.round(payload.stock)),
+        stock: effectiveStock,
         minStock: Math.max(0, Math.round(payload.minStock)),
         images: cleanImages,
+        ...(cleanVariants.length > 0 ? { variants: cleanVariants } : {}),
         featured: Boolean(payload.featured),
         active: Boolean(payload.active),
         createdBy: adminUid,
@@ -485,7 +515,15 @@ export async function createOrderRecord(order: Omit<Order, 'id' | 'createdAt' | 
       customerName: clampStr(order.customerName, 100),
       customerPhone: clampStr(order.customerPhone, 30),
       customerEmail: clampStr(order.customerEmail, 160),
-      items: order.items.slice(0, SCHEMA_LIMITS.ORDER_ITEMS_MAX),
+      items: order.items.slice(0, SCHEMA_LIMITS.ORDER_ITEMS_MAX).map((item) => ({
+        productId: item.productId,
+        title: clampStr(item.title, SCHEMA_LIMITS.PRODUCT_TITLE_MAX),
+        sku: clampStr(item.sku, SCHEMA_LIMITS.PRODUCT_SKU_MAX),
+        priceClp: Math.max(0, Math.round(item.priceClp)),
+        quantity: Math.max(1, Math.round(item.quantity)),
+        ...(item.variantId ? { variantId: clampStr(item.variantId, 80) } : {}),
+        ...(item.variantName ? { variantName: clampStr(item.variantName, 60) } : {}),
+      })),
       subtotalClp: Math.max(0, Math.round(order.subtotalClp)),
       discountClp: Math.max(0, Math.round(order.discountClp)),
       totalClp: Math.max(0, Math.round(order.totalClp)),
@@ -521,14 +559,15 @@ export async function updateOrderStatusAsAdmin(
       updatedAt: serverTimestamp(),
     });
 
-    // When transitioning from pendiente -> confirmado, deduct stock and award loyalty points
+    // When transitioning from pendiente -> confirmado, deduct variant/product stock and award loyalty points
     if (order.status === 'pendiente' && newStatus === 'confirmado') {
       for (const item of order.items) {
         const product = products.find((p) => p.id === item.productId);
         if (product) {
-          const nextStock = Math.max(0, product.stock - item.quantity);
+          const { nextStock, nextVariants } = deductProductStockForOrderItem(product, item);
           await updateDoc(doc(db, 'products', product.id), {
             stock: nextStock,
+            ...(nextVariants ? { variants: nextVariants } : {}),
             updatedAt: serverTimestamp(),
           });
         }

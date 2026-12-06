@@ -5,21 +5,33 @@ import {
   ExternalLink,
   Heart,
   Instagram,
+  LayoutGrid,
   Plus,
   Search,
   ShieldCheck,
+  Square,
   X,
 } from 'lucide-react';
 import { FIOSTYLE_ASSETS } from '../data/seedData';
 import type {
+  CatalogViewMode,
   InstagramPost,
   Product,
+  ProductVariant,
   RewardBenefit,
   StoreConfig,
   StoreThemeId,
   UserProfile,
 } from '../types/store';
-import { buildHeroShowcaseSlides, formatClp, getHeroSlotPair } from '../utils/storeLogic';
+import {
+  buildHeroShowcaseSlides,
+  formatClp,
+  getEffectiveProductPriceRange,
+  getEffectiveProductStock,
+  getHeroSlotPair,
+  resolveCatalogViewMode,
+  resolveSelectedVariant,
+} from '../utils/storeLogic';
 import { SafeImage } from './SafeImage';
 
 interface StorefrontViewProps {
@@ -32,7 +44,7 @@ interface StorefrontViewProps {
   isAdmin: boolean;
   userProfile: UserProfile | null;
   onSelectProduct: (product: Product) => void;
-  onQuickAdd: (product: Product) => void;
+  onQuickAdd: (product: Product, variant?: ProductVariant | null) => void;
   onOpenAccount: () => void;
   onOpenAdmin: () => void;
 }
@@ -56,8 +68,26 @@ export function StorefrontView({
   const [selectedCategory, setSelectedCategory] = useState<string>('Todos');
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<'featured' | 'price-asc' | 'price-desc'>('featured');
+  const [catalogViewMode, setCatalogViewMode] = useState<CatalogViewMode>(() => {
+    if (typeof window === 'undefined') return 'compact';
+    try {
+      return resolveCatalogViewMode(window.localStorage.getItem('fiostyle_catalog_view'));
+    } catch {
+      return 'compact';
+    }
+  });
+  const [selectedVariantsByProduct, setSelectedVariantsByProduct] = useState<Record<string, string>>({});
   const [selectedIgPost, setSelectedIgPost] = useState<InstagramPost | null>(null);
   const [heroTick, setHeroTick] = useState(0);
+
+  const handleChangeCatalogViewMode = (mode: CatalogViewMode) => {
+    setCatalogViewMode(mode);
+    try {
+      window.localStorage.setItem('fiostyle_catalog_view', mode);
+    } catch {
+      // Ignore storage errors in restricted contexts
+    }
+  };
 
   const heroSlides = useMemo(() => buildHeroShowcaseSlides(products), [products]);
   const { primary: primaryHeroSlide, secondary: secondaryHeroSlide } = useMemo(
@@ -496,28 +526,65 @@ export function StorefrontView({
           </div>
         </motion.div>
 
-        {/* Interactive Category Segmented Filter Bar */}
-        <div
-          role="tablist"
-          aria-label="Filtrar por categoría"
-          className="flex flex-wrap items-center gap-1.5 p-1 bg-surface w-fit mb-10"
-        >
-          {categories.map((cat) => (
+        {/* Interactive Category Filter Bar & Large/Compact Card View Switcher */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-10">
+          <div
+            role="tablist"
+            aria-label="Filtrar por categoría"
+            className="flex flex-wrap items-center gap-1.5 p-1 bg-surface w-fit"
+          >
+            {categories.map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                role="tab"
+                aria-selected={selectedCategory === cat}
+                onClick={() => setSelectedCategory(cat)}
+                className={`px-4 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  selectedCategory === cat
+                    ? 'bg-card text-ink shadow-xs'
+                    : 'text-muted hover:text-ink'
+                }`}
+              >
+                {cat}
+              </button>
+            ))}
+          </div>
+
+          <div
+            role="group"
+            aria-label="Tamaño de tarjetas del catálogo"
+            className="inline-flex items-center gap-1 p-1 bg-surface w-fit shrink-0"
+          >
             <button
-              key={cat}
               type="button"
-              role="tab"
-              aria-selected={selectedCategory === cat}
-              onClick={() => setSelectedCategory(cat)}
-              className={`px-4 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                selectedCategory === cat
+              data-testid="catalog-view-large"
+              aria-pressed={catalogViewMode === 'large'}
+              onClick={() => handleChangeCatalogViewMode('large')}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                catalogViewMode === 'large'
                   ? 'bg-card text-ink shadow-xs'
                   : 'text-muted hover:text-ink'
               }`}
             >
-              {cat}
+              <Square className="w-3.5 h-3.5" />
+              <span>Tarjeta grande</span>
             </button>
-          ))}
+            <button
+              type="button"
+              data-testid="catalog-view-compact"
+              aria-pressed={catalogViewMode === 'compact'}
+              onClick={() => handleChangeCatalogViewMode('compact')}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                catalogViewMode === 'compact'
+                  ? 'bg-card text-ink shadow-xs'
+                  : 'text-muted hover:text-ink'
+              }`}
+            >
+              <LayoutGrid className="w-3.5 h-3.5" />
+              <span>Varias pequeñas</span>
+            </button>
+          </div>
         </div>
 
         {filteredProducts.length === 0 ? (
@@ -540,17 +607,48 @@ export function StorefrontView({
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-7">
+          <div
+            data-testid="catalog-grid"
+            data-view-mode={catalogViewMode}
+            className={
+              catalogViewMode === 'large'
+                ? 'grid grid-cols-1 lg:grid-cols-2 gap-8'
+                : 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3.5 sm:gap-5'
+            }
+          >
             {filteredProducts.map((product) => {
-              const outOfStock = product.stock <= 0;
+              const variants = product.variants ?? [];
+              const activeVariant =
+                variants.length > 0
+                  ? resolveSelectedVariant(product, selectedVariantsByProduct[product.id])
+                  : null;
+              const displayImage =
+                activeVariant &&
+                typeof activeVariant.imageIndex === 'number' &&
+                product.images[activeVariant.imageIndex]
+                  ? product.images[activeVariant.imageIndex]
+                  : product.images[0] || '';
+              const priceRange = getEffectiveProductPriceRange(product);
+              const displayPrice = activeVariant
+                ? formatClp(activeVariant.priceClp)
+                : priceRange.hasRange
+                  ? `Desde ${formatClp(priceRange.minPriceClp)}`
+                  : formatClp(product.priceClp);
+              const effectiveStock = activeVariant
+                ? activeVariant.stock
+                : getEffectiveProductStock(product);
+              const outOfStock = effectiveStock <= 0;
+              const isCompact = catalogViewMode === 'compact';
+
               return (
                 <motion.article
                   key={product.id}
                   layout
+                  data-testid={`product-card-${product.id}`}
                   initial={{ opacity: 0, y: 12 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-                  className="group bg-card border border-line flex flex-col justify-between transition-transform duration-200 hover:-translate-y-0.5 hover:shadow-md"
+                  className="group bg-card border border-line flex flex-col justify-between transition-transform duration-200 hover:-translate-y-0.5 hover:shadow-md min-w-0"
                 >
                   <div>
                     <button
@@ -560,32 +658,44 @@ export function StorefrontView({
                       className="block w-full aspect-[3/4] bg-surface overflow-hidden text-left cursor-pointer"
                     >
                       <SafeImage
-                        src={product.images[0] || ''}
-                        alt={product.title}
+                        src={displayImage}
+                        alt={
+                          activeVariant
+                            ? `${product.title} — ${activeVariant.name}`
+                            : product.title
+                        }
                         fallbackTitle={product.title}
                         className="w-full h-full object-cover object-top transition-transform duration-500 ease-out group-hover:scale-[1.03]"
                       />
                     </button>
 
-                    <div className="p-5 pb-4">
-                      <div className="flex items-center justify-between gap-2 text-xs text-muted mb-2">
-                        <span>
+                    <div className={isCompact ? 'p-3 sm:p-4 pb-3' : 'p-6 pb-4'}>
+                      <div
+                        className={`flex items-center justify-between gap-2 text-muted ${
+                          isCompact ? 'text-[11px] mb-1.5' : 'text-xs mb-2'
+                        }`}
+                      >
+                        <span className="truncate">
                           {product.category}
                           <span aria-hidden="true"> · </span>
                           {outOfStock
                             ? 'Agotado'
-                            : product.stock <= product.minStock
-                              ? `Últimas ${product.stock} uds`
-                              : `${product.stock} disponibles`}
+                            : effectiveStock <= product.minStock
+                              ? `Últ. ${effectiveStock}`
+                              : `${effectiveStock} disp.`}
                         </span>
-                        {product.images.length > 1 && (
-                          <span className="font-mono text-[11px] text-subtle">
+                        {!isCompact && product.images.length > 1 && (
+                          <span className="font-mono text-[11px] text-subtle shrink-0">
                             {product.images.length} fotos
                           </span>
                         )}
                       </div>
 
-                      <h3 className="text-base font-semibold text-ink mb-1.5 leading-snug">
+                      <h3
+                        className={`font-semibold text-ink leading-snug ${
+                          isCompact ? 'text-sm mb-1 line-clamp-1' : 'text-lg mb-2'
+                        }`}
+                      >
                         <button
                           type="button"
                           onClick={() => onSelectProduct(product)}
@@ -595,31 +705,99 @@ export function StorefrontView({
                         </button>
                       </h3>
 
-                      <p className="text-xs text-muted line-clamp-2 leading-relaxed">
-                        {product.description}
-                      </p>
+                      {!isCompact && (
+                        <p className="text-sm text-muted line-clamp-3 leading-relaxed">
+                          {product.description}
+                        </p>
+                      )}
+
+                      {variants.length > 0 && (
+                        <div className={isCompact ? 'mt-2 space-y-1.5' : 'mt-3.5 space-y-1.5'}>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {variants.map((variant) => {
+                              const isSelected = activeVariant?.id === variant.id;
+                              return (
+                                <button
+                                  key={variant.id}
+                                  type="button"
+                                  data-testid={`card-variant-${product.id}-${variant.id}`}
+                                  aria-pressed={isSelected}
+                                  aria-label={`Elegir variante ${variant.name} de ${product.title}`}
+                                  onClick={() =>
+                                    setSelectedVariantsByProduct((prev) => ({
+                                      ...prev,
+                                      [product.id]: variant.id,
+                                    }))
+                                  }
+                                  className={`inline-flex items-center gap-1.5 border transition-colors cursor-pointer ${
+                                    isCompact ? 'px-1.5 py-1 text-[11px]' : 'px-2.5 py-1 text-xs'
+                                  } ${
+                                    isSelected
+                                      ? 'border-primary bg-primary text-on-primary'
+                                      : 'border-line bg-canvas text-ink hover:border-primary'
+                                  } ${variant.stock <= 0 ? 'opacity-50' : ''}`}
+                                >
+                                  {variant.colorHex && (
+                                    <svg
+                                      className="w-2.5 h-2.5 shrink-0"
+                                      viewBox="0 0 12 12"
+                                      aria-hidden="true"
+                                    >
+                                      <circle
+                                        cx="6"
+                                        cy="6"
+                                        r="5"
+                                        fill={variant.colorHex}
+                                        stroke="currentColor"
+                                        strokeOpacity="0.3"
+                                      />
+                                    </svg>
+                                  )}
+                                  <span className={isCompact ? 'max-w-[82px] truncate' : ''}>
+                                    {variant.name}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
 
-                  <div className="px-5 py-4 border-t border-line-soft flex items-center justify-between gap-3">
-                    <span className="font-mono text-base font-medium text-ink tabular-nums">
-                      {formatClp(product.priceClp)}
+                  <div
+                    className={`border-t border-line-soft flex items-center justify-between gap-2 ${
+                      isCompact ? 'px-3 py-2.5 sm:px-4 sm:py-3 flex-wrap' : 'px-6 py-4 gap-3'
+                    }`}
+                  >
+                    <span
+                      className={`font-mono font-medium text-ink tabular-nums ${
+                        isCompact ? 'text-sm' : 'text-lg'
+                      }`}
+                    >
+                      {displayPrice}
                     </span>
 
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => onSelectProduct(product)}
-                        className="px-3 py-2 text-xs font-medium text-muted hover:text-ink transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                      >
-                        Detalles
-                      </button>
+                    <div className="flex items-center gap-1.5 sm:gap-2">
+                      {!isCompact && (
+                        <button
+                          type="button"
+                          onClick={() => onSelectProduct(product)}
+                          className="px-3 py-2 text-xs font-medium text-muted hover:text-ink transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                        >
+                          Detalles
+                        </button>
+                      )}
                       <button
                         type="button"
                         disabled={outOfStock}
-                        onClick={() => onQuickAdd(product)}
-                        aria-label={`Agregar ${product.title} a la bolsa`}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-primary text-on-primary text-xs font-medium hover:bg-primary-hover disabled:bg-surface disabled:text-muted disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                        onClick={() => onQuickAdd(product, activeVariant)}
+                        aria-label={`Agregar ${product.title}${
+                          activeVariant ? ` (${activeVariant.name})` : ''
+                        } a la bolsa`}
+                        className={`inline-flex items-center gap-1 bg-primary text-on-primary text-xs font-medium hover:bg-primary-hover disabled:bg-surface disabled:text-muted disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                          isCompact ? 'px-2.5 py-1.5' : 'px-4 py-2.5 gap-1.5'
+                        }`}
                       >
                         <Plus className="w-3.5 h-3.5" />
                         <span>{outOfStock ? 'Agotado' : 'Agregar'}</span>

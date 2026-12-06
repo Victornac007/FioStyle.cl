@@ -52,7 +52,7 @@ export function Navbar({
       transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
       className="sticky top-0 z-40 bg-canvas/95 backdrop-blur-md border-b border-line transition-colors duration-200"
     >
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-8">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3 md:gap-8">
         {/* Zone 1: Brand Emblem + Wordmark (single anchor, single line) */}
         <a
           href="#inicio"
@@ -61,14 +61,14 @@ export function Navbar({
             onNavigateView('store');
             window.scrollTo({ top: 0, behavior: 'smooth' });
           }}
-          className="inline-flex items-center gap-2.5 whitespace-nowrap shrink-0 group"
+          className="inline-flex items-center gap-2 sm:gap-2.5 whitespace-nowrap shrink-0 group"
         >
           <img
             src={FIOSTYLE_ASSETS.logo}
             alt={`Logo ${storeName}`}
-            className="w-9 h-9 rounded-full object-cover border border-line shrink-0"
+            className="w-8 h-8 sm:w-9 sm:h-9 rounded-full object-cover border border-line shrink-0"
           />
-          <span className="font-serif text-2xl font-medium tracking-tight text-ink group-hover:text-accent-ink transition-colors">
+          <span className="font-serif text-xl sm:text-2xl font-medium tracking-tight text-ink group-hover:text-accent-ink transition-colors">
             {storeName}
           </span>
         </a>
@@ -130,7 +130,7 @@ export function Navbar({
         </nav>
 
         {/* Zone 3: Color mode toggle + primary Bag action */}
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
           <button
             type="button"
             onClick={onToggleColorMode}
@@ -153,7 +153,7 @@ export function Navbar({
             type="button"
             onClick={onOpenCart}
             aria-label={`Abrir bolsa de compras con ${cartCount} productos`}
-            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium bg-primary text-on-primary hover:bg-primary-hover transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 text-xs font-medium bg-primary text-on-primary hover:bg-primary-hover transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <ShoppingBag className="w-3.5 h-3.5" strokeWidth={1.75} />
             <span>Bolsa</span>

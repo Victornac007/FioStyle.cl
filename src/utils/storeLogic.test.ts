@@ -8,10 +8,16 @@ import {
   calculateChangeDue,
   calculateFinancialSummary,
   calculatePointsEarned,
+  deductProductStockForOrderItem,
   formatClp,
+  getCartItemKey,
   getCustomerTier,
+  getEffectiveProductPriceRange,
+  getEffectiveProductStock,
   getHeroSlotPair,
   isVerifiedAdminEmail,
+  resolveCatalogViewMode,
+  resolveSelectedVariant,
   validateCheckoutForm,
 } from './storeLogic';
 import { SEED_FINANCES, SEED_PRODUCT_COSTS, SEED_PRODUCTS, SEED_REWARDS } from '../data/seedData';
@@ -240,4 +246,85 @@ test('buildHeroShowcaseSlides and getHeroSlotPair rotate distinct active catalog
   assert.deepEqual(emptyPair, { primary: null, secondary: null });
 });
 
+test('product variants compute effective stock, price range, composite cart keys, and stock deduction', () => {
+  const variantProduct = SEED_PRODUCTS[0];
+  assert.ok(variantProduct.variants && variantProduct.variants.length >= 2);
+
+  assert.equal(getEffectiveProductStock(variantProduct), 11);
+  assert.deepEqual(getEffectiveProductPriceRange(variantProduct), {
+    minPriceClp: 18990,
+    maxPriceClp: 18990,
+    hasRange: false,
+  });
+  assert.deepEqual(
+    getEffectiveProductPriceRange({
+      ...variantProduct,
+      variants: [
+        { ...variantProduct.variants[0], priceClp: 18990 },
+        { ...variantProduct.variants[1], priceClp: 21990 },
+      ],
+    }),
+    {
+      minPriceClp: 18990,
+      maxPriceClp: 21990,
+      hasRange: true,
+    },
+  );
+
+  const firstVar = variantProduct.variants[0];
+  const secondVar = variantProduct.variants[1];
+  assert.notEqual(
+    getCartItemKey({ productId: variantProduct.id, variantId: firstVar.id }),
+    getCartItemKey({ productId: variantProduct.id, variantId: secondVar.id }),
+  );
+  assert.equal(resolveSelectedVariant(variantProduct, secondVar.id)?.id, secondVar.id);
+  assert.equal(resolveSelectedVariant(variantProduct, 'missing-var')?.id, firstVar.id);
+
+  const deducted = deductProductStockForOrderItem(variantProduct, {
+    variantId: secondVar.id,
+    quantity: 2,
+  });
+  assert.equal(deducted.nextStock, 9);
+  assert.equal(deducted.nextVariants?.find((v) => v.id === secondVar.id)?.stock, secondVar.stock - 2);
+  assert.equal(deducted.nextVariants?.find((v) => v.id === firstVar.id)?.stock, firstVar.stock);
+
+  const waMsg = buildWhatsAppOrderMessage(
+    {
+      orderNumber: 'FIO-7788',
+      customerName: 'Daniela Soto',
+      customerPhone: '+56 9 7777 8888',
+      items: [
+        {
+          productId: variantProduct.id,
+          variantId: secondVar.id,
+          variantName: secondVar.name,
+          title: variantProduct.title,
+          sku: secondVar.sku,
+          priceClp: secondVar.priceClp,
+          quantity: 1,
+        },
+      ],
+      subtotalClp: secondVar.priceClp,
+      discountClp: 0,
+      totalClp: secondVar.priceClp,
+      paymentMethod: 'transferencia',
+      metroStation: '',
+      deliveryDate: '',
+      deliveryTime: '',
+      deliveryNotes: '',
+      exactPayment: true,
+      cashBillAmountClp: 0,
+      changeDueClp: 0,
+    },
+    { storeName: 'FioStyle.cl' },
+  );
+  assert.ok(waMsg.includes(`[${secondVar.name}]`));
+});
+
+test('resolveCatalogViewMode defaults to compact and accepts large or compact', () => {
+  assert.equal(resolveCatalogViewMode('large'), 'large');
+  assert.equal(resolveCatalogViewMode('compact'), 'compact');
+  assert.equal(resolveCatalogViewMode(null), 'compact');
+  assert.equal(resolveCatalogViewMode('invalid'), 'compact');
+});
 

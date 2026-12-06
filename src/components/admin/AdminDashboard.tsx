@@ -17,12 +17,18 @@ import type {
   OrderStatus,
   Product,
   ProductCost,
+  ProductVariant,
   RewardBenefit,
   StoreConfig,
   StoreThemeId,
 } from '../../types/store';
 import { compressImageFileToDataUrl } from '../../utils/imageCapture';
-import { calculateFinancialSummary, formatClp, generateSafeId } from '../../utils/storeLogic';
+import {
+  calculateFinancialSummary,
+  formatClp,
+  generateSafeId,
+  getEffectiveProductStock,
+} from '../../utils/storeLogic';
 import { SafeImage } from '../SafeImage';
 import { CameraProductForm } from './CameraProductForm';
 import { ThemeSelectorSection } from './ThemeSelectorSection';
@@ -63,6 +69,8 @@ interface AdminDashboardProps {
     stock: number;
     minStock: number;
     images: string[];
+    variants?: ProductVariant[];
+    hadVariants?: boolean;
     featured: boolean;
     active: boolean;
   }) => Promise<void>;
@@ -420,7 +428,9 @@ export function AdminDashboard({
               <tbody className="divide-y divide-line-soft text-sm">
                 {products.map((product) => {
                   const cost = productCosts[product.id]?.unitCostClp ?? 0;
-                  const lowStock = product.stock <= product.minStock;
+                  const effectiveStock = getEffectiveProductStock(product);
+                  const variantCount = product.variants?.length ?? 0;
+                  const lowStock = effectiveStock <= product.minStock;
                   return (
                     <tr key={product.id} className="hover:bg-canvas/60">
                       <td className="py-3.5 px-4">
@@ -435,7 +445,10 @@ export function AdminDashboard({
                           <div>
                             <p className="font-medium text-ink">{product.title}</p>
                             <p className="text-xs text-muted">
-                              {product.images.length} fotos · {product.active ? 'Visible' : 'Oculto'}
+                              {product.images.length} fotos
+                              {variantCount > 0 ? ` · ${variantCount} variantes` : ''}
+                              {' · '}
+                              {product.active ? 'Visible' : 'Oculto'}
                             </p>
                           </div>
                         </div>
@@ -452,29 +465,47 @@ export function AdminDashboard({
                       </td>
                       <td className="py-3.5 px-4">
                         <div className="flex flex-col items-center gap-1">
-                          <div className="inline-flex items-center border border-line">
+                          {variantCount > 0 ? (
                             <button
                               type="button"
-                              onClick={() =>
-                                void onQuickStockChange(product.id, Math.max(0, product.stock - 1))
-                              }
-                              aria-label={`Restar 1 al stock de ${product.title}`}
-                              className="px-2 py-1 text-ink hover:bg-surface cursor-pointer"
+                              onClick={() => {
+                                setEditingProduct(product);
+                                setShowProductForm(true);
+                              }}
+                              className="px-2.5 py-1 border border-line text-xs font-mono tabular-nums text-ink hover:border-primary hover:text-accent-ink transition-colors cursor-pointer"
                             >
-                              <Minus className="w-3 h-3" />
+                              {effectiveStock} uds ({variantCount} var.)
                             </button>
-                            <span className="px-3 font-mono text-xs tabular-nums text-ink">
-                              {product.stock}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => void onQuickStockChange(product.id, product.stock + 1)}
-                              aria-label={`Sumar 1 al stock de ${product.title}`}
-                              className="px-2 py-1 text-ink hover:bg-surface cursor-pointer"
-                            >
-                              <Plus className="w-3 h-3" />
-                            </button>
-                          </div>
+                          ) : (
+                            <div className="inline-flex items-center border border-line">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void onQuickStockChange(
+                                    product.id,
+                                    Math.max(0, effectiveStock - 1),
+                                  )
+                                }
+                                aria-label={`Restar 1 al stock de ${product.title}`}
+                                className="px-2 py-1 text-ink hover:bg-surface cursor-pointer"
+                              >
+                                <Minus className="w-3 h-3" />
+                              </button>
+                              <span className="px-3 font-mono text-xs tabular-nums text-ink">
+                                {effectiveStock}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void onQuickStockChange(product.id, effectiveStock + 1)
+                                }
+                                aria-label={`Sumar 1 al stock de ${product.title}`}
+                                className="px-2 py-1 text-ink hover:bg-surface cursor-pointer"
+                              >
+                                <Plus className="w-3 h-3" />
+                              </button>
+                            </div>
+                          )}
                           {lowStock && (
                             <span className="inline-flex items-center gap-1 text-[11px] text-warning">
                               <AlertTriangle className="w-3 h-3" />

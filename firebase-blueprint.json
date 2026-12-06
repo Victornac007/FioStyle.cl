@@ -14,6 +14,7 @@
         "stock": { "type": "number" },
         "minStock": { "type": "number" },
         "images": { "type": "array", "description": "1 to 6 image paths or compressed data URLs for the product carousel." },
+        "variants": { "type": "array", "description": "Up to 24 optional product variants (color, size, SKU, price, stock)." },
         "featured": { "type": "boolean" },
         "active": { "type": "boolean" },
         "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
