@@ -291,8 +291,19 @@ function StoreApp() {
         setActiveView('admin');
         showToast('Sesión de administrador iniciada.');
       }
-    } catch {
-      setAuthError('No se completó el inicio de sesión con Google.');
+    } catch (error) {
+      const code =
+        typeof error === 'object' && error !== null && 'code' in error
+          ? String((error as { code?: unknown }).code)
+          : '';
+      if (code === 'auth/unauthorized-domain') {
+        const host = typeof window !== 'undefined' ? window.location.hostname : 'fiostyle.vercel.app';
+        setAuthError(
+          `El dominio "${host}" aún no está autorizado en Firebase Authentication (Configuración → Dominios autorizados).`,
+        );
+      } else {
+        setAuthError('No se completó el inicio de sesión con Google.');
+      }
     }
   };
 

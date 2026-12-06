@@ -1,11 +1,27 @@
 import { initializeApp } from 'firebase/app';
 import { GoogleAuthProvider, getAuth, signInWithPopup, signOut } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
-import firebaseConfig from '../../firebase-applet-config.json';
 import { isVerifiedAdminEmail } from '../utils/storeLogic';
 
+const firebaseConfig = {
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || 'AIzaSyDMcDAYwpStozZG8xP204LgtdLRKTNyD90',
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || 'fiostyle.firebaseapp.com',
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || 'fiostyle',
+  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || 'fiostyle.firebasestorage.app',
+  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || '362298453252',
+  appId:
+    import.meta.env.VITE_FIREBASE_APP_ID || '1:362298453252:web:c86e1321834f930c8c3451',
+};
+
+const firestoreDatabaseId =
+  import.meta.env.VITE_FIREBASE_DATABASE_ID?.trim() ||
+  'ai-studio-5f8911b8-4cd4-472d-af98-d6a6e67d8b01';
+
 const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const db =
+  firestoreDatabaseId && firestoreDatabaseId !== '(default)'
+    ? getFirestore(app, firestoreDatabaseId)
+    : getFirestore(app);
 export const auth = getAuth(app);
 
 export const googleProvider = new GoogleAuthProvider();
