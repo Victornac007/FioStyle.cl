@@ -905,7 +905,15 @@ export function StorefrontView({
               </h2>
             </div>
 
-            {!isAuthenticated && (
+            {isAuthenticated ? (
+              <button
+                type="button"
+                onClick={onOpenAccount}
+                className="px-5 py-2.5 bg-primary text-on-primary text-xs font-medium hover:bg-primary-hover transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                Ver mis puntos y canjear ({userProfile?.points ?? 0} pts)
+              </button>
+            ) : (
               <button
                 type="button"
                 onClick={onOpenAccount}

@@ -35,6 +35,7 @@ import {
   getEffectiveProductStock,
   getRecordTimeMs,
 } from '../../utils/storeLogic';
+import { ClpAmountInput } from '../ClpAmountInput';
 import { SafeImage } from '../SafeImage';
 import { CameraProductForm } from './CameraProductForm';
 import { ThemeSelectorSection } from './ThemeSelectorSection';
@@ -1000,14 +1001,14 @@ export function AdminDashboard({
                 />
 
                 <div className="flex gap-2">
-                  <input
-                    type="number"
+                  <ClpAmountInput
                     min={1}
                     required
-                    value={finAmount || ''}
-                    onChange={(e) => setFinAmount(Number(e.target.value) || 0)}
-                    placeholder="Monto en CLP"
-                    aria-label="Monto en pesos chilenos"
+                    allowEmptyZero
+                    value={finAmount}
+                    onChange={setFinAmount}
+                    placeholder="Monto en CLP (ej. 18.990)"
+                    ariaLabel="Monto en pesos chilenos"
                     className="flex-1 px-3 py-2 text-xs font-mono tabular-nums bg-card text-ink placeholder:text-subtle border border-input"
                   />
                   <button
@@ -1272,13 +1273,13 @@ export function AdminDashboard({
                 <label htmlFor="rew-clp" className="block text-xs text-muted mb-1">
                   Bono CLP
                 </label>
-                <input
+                <ClpAmountInput
                   id="rew-clp"
-                  type="number"
                   min={0}
                   value={rewardAmount}
-                  onChange={(e) => setRewardAmount(Number(e.target.value) || 0)}
-                  className="w-full px-3 py-2 text-xs font-mono bg-card text-ink border border-input"
+                  onChange={setRewardAmount}
+                  placeholder="Ej. 2.500"
+                  className="w-full px-3 py-2 text-xs font-mono bg-card text-ink placeholder:text-subtle border border-input"
                 />
               </div>
             </div>

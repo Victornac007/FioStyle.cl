@@ -33,6 +33,7 @@ import {
   type ProductCost,
   type ProductVariant,
   type RewardBenefit,
+  type RewardRedemption,
   type ShoppingBagRecord,
   type ShoppingBagStatus,
   type StoreConfig,
@@ -41,6 +42,7 @@ import {
 import {
   calculatePointsEarned,
   deductProductStockForOrderItem,
+  generateRedemptionCode,
   generateSafeId,
   getRecordTimeMs,
   resolveEffectiveWhatsAppNumber,
@@ -248,6 +250,140 @@ export async function fetchUserProfile(uid: string): Promise<UserProfile | null>
     return snap.exists() ? (snap.data() as UserProfile) : null;
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export function subscribeUserProfile(
+  uid: string,
+  onData: (profile: UserProfile | null) => void,
+): Unsubscribe {
+  const path = `users/${uid}`;
+  return onSnapshot(
+    doc(db, 'users', uid),
+    (snap) => {
+      onData(snap.exists() ? (snap.data() as UserProfile) : null);
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.GET, path);
+    },
+  );
+}
+
+export function subscribeRewardRedemptions(
+  userId: string,
+  isAdmin: boolean,
+  onData: (redemptions: RewardRedemption[]) => void,
+  onPermissionDenied?: (denied: boolean) => void,
+): Unsubscribe {
+  const path = 'reward_redemptions';
+  const q = isAdmin
+    ? query(collection(db, path), limit(100))
+    : query(collection(db, path), where('userId', '==', userId), limit(50));
+
+  return onSnapshot(
+    q,
+    (snap) => {
+      onPermissionDenied?.(false);
+      const list: RewardRedemption[] = snap.docs
+        .map((d) => ({ id: d.id, ...(d.data() as Omit<RewardRedemption, 'id'>) }))
+        .sort((a, b) => getRecordTimeMs(b.createdAt) - getRecordTimeMs(a.createdAt));
+      onData(list);
+    },
+    (error) => {
+      const code =
+        typeof error === 'object' && error !== null && 'code' in error
+          ? String((error as { code?: unknown }).code)
+          : '';
+      if (code === 'permission-denied') {
+        onData([]);
+        onPermissionDenied?.(true);
+        return;
+      }
+      handleFirestoreError(error, OperationType.LIST, path);
+    },
+  );
+}
+
+export async function redeemRewardWithPoints(
+  uid: string,
+  currentPoints: number,
+  reward: RewardBenefit,
+): Promise<RewardRedemption> {
+  if (reward.pointsRequired <= 0 || currentPoints < reward.pointsRequired) {
+    throw new Error('No tienes puntos suficientes para canjear esta promoción.');
+  }
+
+  const redemptionId = generateSafeId('red');
+  const code = generateRedemptionCode();
+  const path = `reward_redemptions/${redemptionId}`;
+
+  const docPayload = {
+    userId: uid,
+    rewardId: reward.id,
+    rewardTitle: clampStr(reward.title, SCHEMA_LIMITS.REWARD_TITLE_MAX),
+    code,
+    pointsSpent: Math.max(1, Math.round(reward.pointsRequired)),
+    discountPercent: Math.max(0, Math.min(100, Math.round(reward.discountPercent))),
+    discountAmountClp: Math.max(0, Math.round(reward.discountAmountClp)),
+    status: 'disponible' as const,
+    usedOrderNumber: '',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'users', uid), {
+      points: Math.max(0, Math.round(currentPoints - reward.pointsRequired)),
+      updatedAt: serverTimestamp(),
+    });
+    batch.set(doc(db, 'reward_redemptions', redemptionId), docPayload);
+    await batch.commit();
+
+    return {
+      id: redemptionId,
+      userId: uid,
+      rewardId: reward.id,
+      rewardTitle: docPayload.rewardTitle,
+      code,
+      pointsSpent: docPayload.pointsSpent,
+      discountPercent: docPayload.discountPercent,
+      discountAmountClp: docPayload.discountAmountClp,
+      status: 'disponible',
+      usedOrderNumber: '',
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function markRedemptionAsUsed(
+  redemptionId: string,
+  orderNumber: string,
+): Promise<void> {
+  const path = `reward_redemptions/${redemptionId}`;
+  try {
+    await updateDoc(doc(db, 'reward_redemptions', redemptionId), {
+      status: 'usada',
+      usedOrderNumber: clampStr(orderNumber, 32),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function cancelCustomerOrder(orderId: string): Promise<void> {
+  const path = `orders/${orderId}`;
+  try {
+    await updateDoc(doc(db, 'orders', orderId), {
+      status: 'cancelado',
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
 

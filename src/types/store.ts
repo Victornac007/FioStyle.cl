@@ -99,6 +99,23 @@ export interface RewardBenefit {
   updatedAt?: unknown;
 }
 
+export type RewardRedemptionStatus = 'disponible' | 'usada' | 'expirada';
+
+export interface RewardRedemption {
+  id: string;
+  userId: string;
+  rewardId: string;
+  rewardTitle: string;
+  code: string;
+  pointsSpent: number;
+  discountPercent: number;
+  discountAmountClp: number;
+  status: RewardRedemptionStatus;
+  usedOrderNumber: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
 export interface InstagramPost {
   id: string;
   caption: string;

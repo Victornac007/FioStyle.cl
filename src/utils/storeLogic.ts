@@ -12,6 +12,7 @@ import {
   type ProductCost,
   type ProductVariant,
   type RewardBenefit,
+  type RewardRedemption,
   type StoreConfig,
 } from '../types/store';
 
@@ -24,6 +25,23 @@ export function isVerifiedAdminEmail(email?: string | null, emailVerified?: bool
 export function formatClp(amount: number): string {
   const safe = Number.isFinite(amount) ? Math.round(amount) : 0;
   return '$' + safe.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+}
+
+export function formatClpInputValue(amount: number, allowEmptyZero = false): string {
+  const safe = Number.isFinite(amount) ? Math.max(0, Math.round(amount)) : 0;
+  if (safe === 0 && allowEmptyZero) return '';
+  return safe.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+}
+
+export function parseClpInput(raw: string | number): number {
+  if (typeof raw === 'number') {
+    return Number.isFinite(raw) ? Math.min(50000000, Math.max(0, Math.round(raw))) : 0;
+  }
+  const digits = raw.replace(/\D+/g, '');
+  if (!digits) return 0;
+  const parsed = Number.parseInt(digits, 10);
+  if (!Number.isFinite(parsed)) return 0;
+  return Math.min(50000000, Math.max(0, parsed));
 }
 
 export function generateSafeId(prefix: string): string {
@@ -564,3 +582,189 @@ export function getRecordTimeMs(value: unknown): number {
   }
   return 0;
 }
+
+export function generateRedemptionCode(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let suffix = '';
+  for (let i = 0; i < 4; i++) {
+    suffix += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return `FIO-${suffix}`;
+}
+
+export interface CustomerTierProgress {
+  currentTier: RewardBenefit | null;
+  nextTier: RewardBenefit | null;
+  pointsRemaining: number;
+  progressPercent: number;
+}
+
+export function getNextCustomerTierProgress(
+  points: number,
+  rewards: RewardBenefit[],
+): CustomerTierProgress {
+  const safePoints = Math.max(0, Number.isFinite(points) ? Math.floor(points) : 0);
+  const activeTiers = rewards
+    .filter((r) => r.type === 'tier' && r.active)
+    .sort((a, b) => a.pointsRequired - b.pointsRequired);
+
+  if (activeTiers.length === 0) {
+    return { currentTier: null, nextTier: null, pointsRemaining: 0, progressPercent: 100 };
+  }
+
+  let currentIndex = 0;
+  for (let i = 0; i < activeTiers.length; i++) {
+    if (safePoints >= activeTiers[i].pointsRequired) {
+      currentIndex = i;
+    }
+  }
+
+  const currentTier = activeTiers[currentIndex];
+  const nextTier = activeTiers[currentIndex + 1] ?? null;
+  if (!nextTier) {
+    return {
+      currentTier,
+      nextTier: null,
+      pointsRemaining: 0,
+      progressPercent: 100,
+    };
+  }
+
+  const floorPts = currentTier.pointsRequired;
+  const span = Math.max(1, nextTier.pointsRequired - floorPts);
+  const gainedInSpan = Math.max(0, safePoints - floorPts);
+  const progressPercent = Math.min(100, Math.round((gainedInSpan / span) * 100));
+  const pointsRemaining = Math.max(0, nextTier.pointsRequired - safePoints);
+
+  return {
+    currentTier,
+    nextTier,
+    pointsRemaining,
+    progressPercent,
+  };
+}
+
+export interface RedeemablePerkEvaluation {
+  reward: RewardBenefit;
+  canRedeem: boolean;
+  pointsMissing: number;
+  progressPercent: number;
+}
+
+export function evaluateRedeemablePerks(
+  points: number,
+  rewards: RewardBenefit[],
+): RedeemablePerkEvaluation[] {
+  const safePoints = Math.max(0, Number.isFinite(points) ? Math.floor(points) : 0);
+  return rewards
+    .filter((r) => r.type === 'perk' && r.active)
+    .sort((a, b) => a.pointsRequired - b.pointsRequired || a.sortOrder - b.sortOrder)
+    .map((reward) => {
+      const req = Math.max(0, reward.pointsRequired);
+      const canRedeem = safePoints >= req;
+      const pointsMissing = Math.max(0, req - safePoints);
+      const progressPercent =
+        req <= 0 ? 100 : Math.min(100, Math.round((safePoints / req) * 100));
+      return { reward, canRedeem, pointsMissing, progressPercent };
+    });
+}
+
+export interface CustomerOrderPartition {
+  completedPurchases: Order[];
+  pendingOrders: Order[];
+  cancelledOrders: Order[];
+  totalSpentClp: number;
+  pointsEarnedConfirmed: number;
+  pointsPendingConfirmation: number;
+}
+
+export function partitionCustomerOrders(
+  orders: Order[],
+  pointsPerThousandClp = 1,
+): CustomerOrderPartition {
+  const completedPurchases: Order[] = [];
+  const pendingOrders: Order[] = [];
+  const cancelledOrders: Order[] = [];
+
+  for (const order of orders) {
+    if (order.status === 'confirmado' || order.status === 'entregado') {
+      completedPurchases.push(order);
+    } else if (order.status === 'pendiente') {
+      pendingOrders.push(order);
+    } else {
+      cancelledOrders.push(order);
+    }
+  }
+
+  const totalSpentClp = completedPurchases.reduce(
+    (sum, o) => sum + Math.max(0, o.totalClp),
+    0,
+  );
+  const pointsEarnedConfirmed = completedPurchases.reduce(
+    (sum, o) => sum + calculatePointsEarned(o.totalClp, pointsPerThousandClp),
+    0,
+  );
+  const pointsPendingConfirmation = pendingOrders.reduce(
+    (sum, o) => sum + calculatePointsEarned(o.totalClp, pointsPerThousandClp),
+    0,
+  );
+
+  return {
+    completedPurchases,
+    pendingOrders,
+    cancelledOrders,
+    totalSpentClp,
+    pointsEarnedConfirmed,
+    pointsPendingConfirmation,
+  };
+}
+
+export function calculateBagDiscountSummary(
+  items: CartItem[],
+  tierDiscountPercent = 0,
+  appliedRedemption: Pick<
+    RewardRedemption,
+    'discountPercent' | 'discountAmountClp' | 'rewardTitle' | 'code'
+  > | null = null,
+): {
+  itemCount: number;
+  subtotalClp: number;
+  tierDiscountClp: number;
+  redemptionDiscountClp: number;
+  discountClp: number;
+  totalClp: number;
+} {
+  const base = calculateCartTotals(items, tierDiscountPercent, 0);
+  const tierDiscountClp = base.discountClp;
+  if (!appliedRedemption || base.subtotalClp <= 0) {
+    return {
+      itemCount: base.itemCount,
+      subtotalClp: base.subtotalClp,
+      tierDiscountClp,
+      redemptionDiscountClp: 0,
+      discountClp: tierDiscountClp,
+      totalClp: base.totalClp,
+    };
+  }
+
+  const remainingAfterTier = Math.max(0, base.subtotalClp - tierDiscountClp);
+  const pctVoucher =
+    appliedRedemption.discountPercent > 0
+      ? Math.round((remainingAfterTier * Math.min(appliedRedemption.discountPercent, 100)) / 100)
+      : 0;
+  const fixedVoucher = Math.max(0, Math.round(appliedRedemption.discountAmountClp));
+  const rawVoucher = Math.max(pctVoucher, fixedVoucher);
+  const redemptionDiscountClp = Math.min(remainingAfterTier, rawVoucher);
+  const discountClp = Math.min(base.subtotalClp, tierDiscountClp + redemptionDiscountClp);
+  const totalClp = Math.max(0, base.subtotalClp - discountClp);
+
+  return {
+    itemCount: base.itemCount,
+    subtotalClp: base.subtotalClp,
+    tierDiscountClp,
+    redemptionDiscountClp,
+    discountClp,
+    totalClp,
+  };
+}
+

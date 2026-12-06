@@ -3,6 +3,7 @@ import { onAuthStateChanged, type User } from 'firebase/auth';
 import { MotionConfig } from 'motion/react';
 import { AuthAccountModal } from './components/AuthAccountModal';
 import { CartDrawer } from './components/CartDrawer';
+import { CustomerProfileView } from './components/CustomerProfileView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Navbar } from './components/Navbar';
 import { ProductDetailModal } from './components/ProductDetailModal';
@@ -24,6 +25,7 @@ import {
 } from './lib/firebase';
 import {
   addFinanceEntry,
+  cancelCustomerOrder,
   checkAdminMembership,
   createCustomerProfile,
   createOrderRecord,
@@ -33,6 +35,8 @@ import {
   deleteRewardBenefit,
   deleteShoppingBagAsAdmin,
   fetchUserProfile,
+  markRedemptionAsUsed,
+  redeemRewardWithPoints,
   saveInstagramPost,
   saveProductWithCost,
   saveRewardBenefit,
@@ -43,9 +47,11 @@ import {
   subscribeOrders,
   subscribeProductCosts,
   subscribePublicProducts,
+  subscribeRewardRedemptions,
   subscribeRewards,
   subscribeShoppingBags,
   subscribeStoreConfig,
+  subscribeUserProfile,
   updateCustomerProfile,
   updateOrderStatusAsAdmin,
   updateProductQuickStock,
@@ -62,6 +68,7 @@ import type {
   ProductCost,
   ProductVariant,
   RewardBenefit,
+  RewardRedemption,
   ShoppingBagRecord,
   StoreConfig,
   StoreThemeId,
@@ -75,7 +82,7 @@ import {
   type ColorMode,
 } from './data/themes';
 import {
-  calculateCartTotals,
+  calculateBagDiscountSummary,
   generateSafeId,
   getCartItemKey,
   getCustomerTier,
@@ -169,12 +176,15 @@ function StoreApp() {
   const [cloudRewards, setCloudRewards] = useState<RewardBenefit[]>([]);
   const [cloudInstagram, setCloudInstagram] = useState<InstagramPost[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
+  const [rewardRedemptions, setRewardRedemptions] = useState<RewardRedemption[]>([]);
+  const [redemptionsPermissionDenied, setRedemptionsPermissionDenied] = useState(false);
+  const [selectedRedemptionId, setSelectedRedemptionId] = useState<string | null>(null);
   const [shoppingBags, setShoppingBags] = useState<ShoppingBagRecord[]>([]);
   const [shoppingBagsPermissionDenied, setShoppingBagsPermissionDenied] = useState(false);
   const [cloudFinances, setCloudFinances] = useState<FinanceEntry[]>([]);
 
   // Navigation & Overlays
-  const [activeView, setActiveView] = useState<'store' | 'admin'>('store');
+  const [activeView, setActiveView] = useState<'store' | 'profile' | 'admin'>('store');
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
@@ -352,10 +362,13 @@ function StoreApp() {
     };
   }, [authReady, isAdmin]);
 
-  // 3. Authenticated scoped listeners (orders for owner/admin; costs, bags & finances for admin only)
+  // 3. Authenticated scoped listeners (profile, orders, redemptions; costs, bags & finances for admin only)
   useEffect(() => {
     if (!authReady || !firebaseUser?.uid) {
       setOrders([]);
+      setRewardRedemptions([]);
+      setRedemptionsPermissionDenied(false);
+      setSelectedRedemptionId(null);
       setShoppingBags([]);
       setShoppingBagsPermissionDenied(false);
       setCloudProductCosts({});
@@ -363,7 +376,19 @@ function StoreApp() {
       return;
     }
 
+    const unsubProfile = subscribeUserProfile(firebaseUser.uid, (profile) => {
+      setUserProfile(profile);
+      if (profile) {
+        setNeedsRegistration(false);
+      }
+    });
     const unsubOrders = subscribeOrders(firebaseUser.uid, isAdmin, setOrders);
+    const unsubRedemptions = subscribeRewardRedemptions(
+      firebaseUser.uid,
+      isAdmin,
+      setRewardRedemptions,
+      setRedemptionsPermissionDenied,
+    );
     let unsubCosts: (() => void) | undefined;
     let unsubFin: (() => void) | undefined;
     let unsubBags: (() => void) | undefined;
@@ -378,7 +403,9 @@ function StoreApp() {
     }
 
     return () => {
+      unsubProfile();
       unsubOrders();
+      unsubRedemptions();
       unsubCosts?.();
       unsubFin?.();
       unsubBags?.();
@@ -391,6 +418,30 @@ function StoreApp() {
   );
 
   const welcomeTier = useMemo(() => getWelcomeDiscountTier(rewards), [rewards]);
+
+  const myRedemptions = useMemo(
+    () =>
+      firebaseUser?.uid
+        ? rewardRedemptions.filter((r) => r.userId === firebaseUser.uid)
+        : [],
+    [firebaseUser?.uid, rewardRedemptions],
+  );
+
+  const availableRedemptions = useMemo(
+    () => myRedemptions.filter((r) => r.status === 'disponible'),
+    [myRedemptions],
+  );
+
+  const activeRedemption = useMemo(
+    () => availableRedemptions.find((r) => r.id === selectedRedemptionId) ?? null,
+    [availableRedemptions, selectedRedemptionId],
+  );
+
+  useEffect(() => {
+    if (selectedRedemptionId && !activeRedemption) {
+      setSelectedRedemptionId(null);
+    }
+  }, [selectedRedemptionId, activeRedemption]);
 
   const cartCount = useMemo(
     () => cartItems.reduce((sum, item) => sum + item.quantity, 0),
@@ -443,7 +494,7 @@ function StoreApp() {
     if (cartItems.length === 0 && !bagSession.syncedInCloud) return;
 
     const discountPct = userProfile && customerTier ? customerTier.discountPercent : 0;
-    const totals = calculateCartTotals(cartItems, discountPct, 0);
+    const totals = calculateBagDiscountSummary(cartItems, discountPct, activeRedemption);
     const effectiveUserId = firebaseUser?.uid || 'guest';
     const hasAccount = Boolean(userProfile);
     const effectiveName = (
@@ -531,6 +582,7 @@ function StoreApp() {
     firebaseUser?.email,
     userProfile,
     customerTier,
+    activeRedemption,
     checkoutDraft,
   ]);
 
@@ -660,9 +712,47 @@ function StoreApp() {
     preferredMetroStation: string;
   }) => {
     if (!firebaseUser) return;
-    await updateCustomerProfile(firebaseUser.uid, data);
+    if (!userProfile && isAdmin) {
+      await createCustomerProfile({
+        uid: firebaseUser.uid,
+        email: firebaseUser.email || '',
+        displayName: data.displayName || firebaseUser.displayName || 'Administradora FioStyle',
+        phone: data.phone,
+        preferredMetroStation: data.preferredMetroStation,
+        role: 'admin',
+      });
+    } else {
+      await updateCustomerProfile(firebaseUser.uid, data);
+    }
     const updated = await fetchUserProfile(firebaseUser.uid);
     setUserProfile(updated);
+    showToast('Datos de tu perfil guardados.');
+  };
+
+  const handleOpenAccountOrProfile = () => {
+    if (firebaseUser && !needsRegistration) {
+      setActiveView('profile');
+      return;
+    }
+    setAccountOpen(true);
+  };
+
+  const handleRedeemReward = async (reward: RewardBenefit): Promise<RewardRedemption> => {
+    if (!firebaseUser) {
+      throw new Error('Debes iniciar sesión para canjear promociones.');
+    }
+    const created = await redeemRewardWithPoints(
+      firebaseUser.uid,
+      userProfile?.points ?? 0,
+      reward,
+    );
+    showToast(`Promoción canjeada: código ${created.code} listo para tu bolsa.`);
+    return created;
+  };
+
+  const handleCancelCustomerOrder = async (orderId: string) => {
+    await cancelCustomerOrder(orderId);
+    showToast('Pedido cancelado correctamente.');
   };
 
   const handleSignOut = async () => {
@@ -671,6 +761,16 @@ function StoreApp() {
     setActiveView('store');
     showToast('Sesión cerrada.');
   };
+
+  const myOrders = useMemo(
+    () =>
+      firebaseUser?.uid
+        ? isAdmin
+          ? orders.filter((o) => o.userId === firebaseUser.uid)
+          : orders
+        : [],
+    [firebaseUser?.uid, isAdmin, orders],
+  );
 
   return (
     <MotionConfig reducedMotion="never">
@@ -685,7 +785,7 @@ function StoreApp() {
           onToggleColorMode={handleToggleColorMode}
           onNavigateView={setActiveView}
           onOpenCart={() => setCartOpen(true)}
-          onOpenAccount={() => setAccountOpen(true)}
+          onOpenAccount={handleOpenAccountOrProfile}
         />
 
         {activeView === 'admin' && isAdmin && firebaseUser ? (
@@ -732,6 +832,32 @@ function StoreApp() {
             onSaveInstagramPost={(post) => saveInstagramPost(post)}
             onDeleteInstagramPost={(postId) => deleteInstagramPost(postId)}
           />
+        ) : activeView === 'profile' && firebaseUser && !needsRegistration ? (
+          <CustomerProfileView
+            firebaseUserEmail={firebaseUser.email || ''}
+            firebaseDisplayName={firebaseUser.displayName || ''}
+            userProfile={userProfile}
+            isAdmin={isAdmin}
+            orders={myOrders}
+            rewards={rewards}
+            redemptions={myRedemptions}
+            redemptionsPermissionDenied={redemptionsPermissionDenied}
+            activeRedemptionId={selectedRedemptionId}
+            storeConfig={storeConfig}
+            cartCount={cartCount}
+            onBackToStore={() => setActiveView('store')}
+            onOpenCart={() => setCartOpen(true)}
+            onOpenAdminPanel={() => setActiveView('admin')}
+            onSignOut={handleSignOut}
+            onUpdateProfile={handleUpdateProfile}
+            onRedeemReward={handleRedeemReward}
+            onApplyRedemptionToBag={(redemption) => {
+              setSelectedRedemptionId(redemption.id);
+              setCartOpen(true);
+              showToast(`Promoción ${redemption.code} aplicada a tu bolsa.`);
+            }}
+            onCancelOrder={handleCancelCustomerOrder}
+          />
         ) : (
           <StorefrontView
             products={products}
@@ -743,7 +869,7 @@ function StoreApp() {
             userProfile={userProfile}
             onSelectProduct={setSelectedProduct}
             onQuickAdd={(p, variant) => handleAddToCart(p, 1, variant)}
-            onOpenAccount={() => setAccountOpen(true)}
+            onOpenAccount={handleOpenAccountOrProfile}
           />
         )}
 
@@ -760,6 +886,9 @@ function StoreApp() {
           userProfile={userProfile}
           customerTier={customerTier}
           welcomeTier={welcomeTier}
+          availableRedemptions={availableRedemptions}
+          selectedRedemptionId={selectedRedemptionId}
+          onSelectRedemption={setSelectedRedemptionId}
           isAuthenticated={Boolean(firebaseUser)}
           needsRegistration={needsRegistration}
           authUserId={firebaseUser?.uid || null}
@@ -770,8 +899,14 @@ function StoreApp() {
           }
           onClearCart={() => setCartItems([])}
           onDraftChange={handleCheckoutDraftChange}
-          onPersistOrder={async (payload) => {
+          onPersistOrder={async (payload, usedRedemptionId) => {
             await createOrderRecord(payload);
+            if (usedRedemptionId) {
+              await markRedemptionAsUsed(usedRedemptionId, payload.orderNumber).catch(
+                () => undefined,
+              );
+              setSelectedRedemptionId(null);
+            }
             if (bagSession.syncedInCloud) {
               await upsertShoppingBagSession(bagSession.bagId, true, {
                 sessionToken: bagSession.sessionToken,
@@ -808,7 +943,7 @@ function StoreApp() {
           needsRegistration={needsRegistration}
           isAdmin={isAdmin}
           rewards={rewards}
-          customerOrders={orders}
+          customerOrders={myOrders}
           pendingBagDiscountPercent={cartItems.length > 0 ? welcomeTier.discountPercent : 0}
           authError={authError}
           onClose={() => {
@@ -819,6 +954,10 @@ function StoreApp() {
           onSignOut={handleSignOut}
           onCompleteRegistration={handleCompleteRegistration}
           onUpdateProfile={handleUpdateProfile}
+          onOpenProfile={() => {
+            setAccountOpen(false);
+            setActiveView('profile');
+          }}
           onOpenAdminPanel={() => setActiveView('admin')}
         />
 

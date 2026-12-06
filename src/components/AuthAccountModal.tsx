@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Award, LogOut, ShieldCheck, X } from 'lucide-react';
+import { Award, LogOut, ShieldCheck, UserCheck, X } from 'lucide-react';
 import type { User } from 'firebase/auth';
 import { SANTIAGO_METRO_LINES } from '../data/metroSantiago';
 import { FIOSTYLE_ASSETS } from '../data/seedData';
@@ -30,6 +30,7 @@ interface AuthAccountModalProps {
     phone: string;
     preferredMetroStation: string;
   }) => Promise<void>;
+  onOpenProfile?: () => void;
   onOpenAdminPanel: () => void;
 }
 
@@ -48,6 +49,7 @@ export function AuthAccountModal({
   onSignOut,
   onCompleteRegistration,
   onUpdateProfile,
+  onOpenProfile,
   onOpenAdminPanel,
 }: AuthAccountModalProps) {
   const [displayName, setDisplayName] = useState(
@@ -60,6 +62,12 @@ export function AuthAccountModal({
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [signingIn, setSigningIn] = useState(false);
+
+  useEffect(() => {
+    setDisplayName(userProfile?.displayName || firebaseUser?.displayName || '');
+    setPhone(userProfile?.phone || '');
+    setMetro(userProfile?.preferredMetroStation || 'L1 · Los Leones');
+  }, [userProfile, firebaseUser, open]);
 
   const handleGoogleClick = async () => {
     setSigningIn(true);
@@ -182,11 +190,12 @@ export function AuthAccountModal({
                   <p className="font-medium text-ink">
                     {pendingBagDiscountPercent > 0
                       ? `Activa ${pendingBagDiscountPercent}% de descuento directo en tu bolsa`
-                      : 'Beneficios al crear tu perfil en Club FioStyle'}
+                      : 'Tu perfil de clienta en Club FioStyle'}
                   </p>
                   <p className="text-xs leading-relaxed">
-                    Al crear tu perfil con Google recibes 50 puntos de bienvenida y un descuento
-                    directo automático en tu bolsa de compras antes de confirmar tu pedido.
+                    Al crear tu perfil con Google recibes 50 puntos de bienvenida, descuento directo
+                    en tu bolsa y acceso a tu historial de compras y pedidos, saldo de puntos y
+                    promociones para canjear.
                   </p>
                 </div>
 
@@ -296,35 +305,64 @@ export function AuthAccountModal({
                       elegir la paleta de colores, controlar stock, finanzas, pedidos, Instagram,
                       políticas y recompensas.
                     </p>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onClose();
-                        onOpenAdminPanel();
-                      }}
-                      className="px-5 py-2.5 bg-primary text-on-primary text-xs font-medium hover:bg-primary-hover transition-colors cursor-pointer"
-                    >
-                      Ir al Panel de Administrador
-                    </button>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onOpenAdminPanel();
+                        }}
+                        className="px-5 py-2.5 bg-primary text-on-primary text-xs font-medium hover:bg-primary-hover transition-colors cursor-pointer"
+                      >
+                        Ir al Panel de Administrador
+                      </button>
+                      {onOpenProfile && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onClose();
+                            onOpenProfile();
+                          }}
+                          className="px-4 py-2.5 border border-input bg-card text-xs font-medium text-ink hover:bg-canvas transition-colors cursor-pointer"
+                        >
+                          Ver mi perfil de cliente
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ) : (
                   <>
                     {/* Loyalty Summary */}
-                    <div className="p-5 bg-canvas border border-line flex items-center justify-between gap-4">
-                      <div>
-                        <div className="flex items-center gap-1.5 text-xs text-accent-ink font-medium mb-1">
-                          <Award className="w-4 h-4" />
-                          <span>{currentTier?.title || 'Socia Club FioStyle'}</span>
+                    <div className="p-5 bg-canvas border border-line space-y-4">
+                      <div className="flex items-center justify-between gap-4">
+                        <div>
+                          <div className="flex items-center gap-1.5 text-xs text-accent-ink font-medium mb-1">
+                            <Award className="w-4 h-4" />
+                            <span>{currentTier?.title || 'Socia Club FioStyle'}</span>
+                          </div>
+                          <p className="font-mono text-2xl font-medium text-ink tabular-nums">
+                            {userProfile?.points ?? 0} pts
+                          </p>
                         </div>
-                        <p className="font-mono text-2xl font-medium text-ink tabular-nums">
-                          {userProfile?.points ?? 0} pts
-                        </p>
+                        <div className="text-right text-xs text-muted max-w-[220px]">
+                          {currentTier && currentTier.discountPercent > 0
+                            ? `${currentTier.discountPercent}% de descuento automático en tu bolsa`
+                            : 'Suma puntos en cada compra confirmada'}
+                        </div>
                       </div>
-                      <div className="text-right text-xs text-muted max-w-[220px]">
-                        {currentTier && currentTier.discountPercent > 0
-                          ? `${currentTier.discountPercent}% de descuento automático en tu bolsa`
-                          : 'Suma puntos en cada compra confirmada'}
-                      </div>
+                      {onOpenProfile && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onClose();
+                            onOpenProfile();
+                          }}
+                          className="w-full py-2.5 px-4 bg-primary text-on-primary text-xs font-medium inline-flex items-center justify-center gap-2 hover:bg-primary-hover transition-colors cursor-pointer"
+                        >
+                          <UserCheck className="w-4 h-4" />
+                          <span>Ver mi perfil: compras, pedidos, puntos y canjes</span>
+                        </button>
+                      )}
                     </div>
 
                     {/* Available Perks */}

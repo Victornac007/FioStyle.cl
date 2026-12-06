@@ -7,23 +7,30 @@ import {
   buildRawWhatsAppChatUrl,
   buildWhatsAppOrderMessage,
   buildWhatsAppUrl,
+  calculateBagDiscountSummary,
   calculateCartTotals,
   calculateChangeDue,
   calculateFinancialSummary,
   calculatePointsEarned,
   deductProductStockForOrderItem,
+  evaluateRedeemablePerks,
   formatChileanWhatsAppDigits,
   formatClp,
+  formatClpInputValue,
   formatWhatsAppDisplayNumber,
+  generateRedemptionCode,
   getCartItemKey,
   getCustomerTier,
   getEffectiveProductPriceRange,
   getEffectiveProductStock,
   getHeroSlotPair,
+  getNextCustomerTierProgress,
   getRecordTimeMs,
   getWelcomeDiscountTier,
   isVerifiedAdminEmail,
   OFFICIAL_WHATSAPP_NUMBER,
+  partitionCustomerOrders,
+  parseClpInput,
   resolveCatalogViewMode,
   resolveEffectiveWhatsAppNumber,
   resolveSelectedVariant,
@@ -486,5 +493,142 @@ test('welcome tier, Chilean phone normalization, abandoned bag reminder, and tim
   assert.equal(getRecordTimeMs({ toMillis: () => 1700000001234 }), 1700000001234);
   assert.equal(getRecordTimeMs('2026-12-06T12:00:00.000Z'), Date.parse('2026-12-06T12:00:00.000Z'));
 });
+
+test('customer tier progress, redeemable perk evaluation, order partitioning, and voucher discounts work cleanly', () => {
+  const startProgress = getNextCustomerTierProgress(50, SEED_REWARDS);
+  assert.equal(startProgress.currentTier?.title, 'Nivel Esencial');
+  assert.equal(startProgress.nextTier?.title, 'Nivel Fio Lover');
+  assert.equal(startProgress.pointsRemaining, 100);
+  assert.equal(startProgress.progressPercent, 33);
+
+  const topProgress = getNextCustomerTierProgress(500, SEED_REWARDS);
+  assert.equal(topProgress.currentTier?.title, 'Nivel Embajadora FS');
+  assert.equal(topProgress.nextTier, null);
+  assert.equal(topProgress.pointsRemaining, 0);
+  assert.equal(topProgress.progressPercent, 100);
+
+  const evaluated = evaluateRedeemablePerks(85, SEED_REWARDS);
+  assert.equal(evaluated.length, 4);
+  assert.equal(evaluated[0].canRedeem, true); // 50 pts welcome perk
+  assert.equal(evaluated[1].canRedeem, true); // 80 pts delivery perk
+  assert.equal(evaluated[2].canRedeem, false); // 100 pts bonus
+  assert.equal(evaluated[2].pointsMissing, 15);
+
+  const code = generateRedemptionCode();
+  assert.match(code, /^FIO-[A-Z0-9]{4}$/);
+
+  const summary = calculateBagDiscountSummary(
+    [
+      {
+        productId: 'p1',
+        title: 'Blusa Marfil',
+        sku: 'FIO-BL-002',
+        priceClp: 30000,
+        quantity: 1,
+        maxStock: 5,
+        image: '',
+      },
+    ],
+    5,
+    {
+      rewardTitle: 'Bono $5.000',
+      code: 'FIO-AB12',
+      discountPercent: 0,
+      discountAmountClp: 5000,
+    },
+  );
+  assert.equal(summary.subtotalClp, 30000);
+  assert.equal(summary.tierDiscountClp, 1500);
+  assert.equal(summary.redemptionDiscountClp, 5000);
+  assert.equal(summary.discountClp, 6500);
+  assert.equal(summary.totalClp, 23500);
+
+  const orders: Order[] = [
+    {
+      id: 'o1',
+      orderNumber: 'FIO-1001',
+      userId: 'u1',
+      customerName: 'Carmen',
+      customerPhone: '+56911112222',
+      customerEmail: 'c@test.cl',
+      items: [],
+      subtotalClp: 20000,
+      discountClp: 0,
+      totalClp: 20000,
+      paymentMethod: 'transferencia',
+      metroStation: 'Metro Los Leones',
+      deliveryDate: '2026-12-07',
+      deliveryTime: '17:00 - 18:00',
+      deliveryNotes: '',
+      exactPayment: true,
+      cashBillAmountClp: 0,
+      changeDueClp: 0,
+      status: 'entregado',
+    },
+    {
+      id: 'o2',
+      orderNumber: 'FIO-1002',
+      userId: 'u1',
+      customerName: 'Carmen',
+      customerPhone: '+56911112222',
+      customerEmail: 'c@test.cl',
+      items: [],
+      subtotalClp: 15000,
+      discountClp: 0,
+      totalClp: 15000,
+      paymentMethod: 'efectivo',
+      metroStation: 'Metro Tobalaba',
+      deliveryDate: '2026-12-08',
+      deliveryTime: '18:00 - 19:00',
+      deliveryNotes: '',
+      exactPayment: true,
+      cashBillAmountClp: 0,
+      changeDueClp: 0,
+      status: 'pendiente',
+    },
+    {
+      id: 'o3',
+      orderNumber: 'FIO-1003',
+      userId: 'u1',
+      customerName: 'Carmen',
+      customerPhone: '+56911112222',
+      customerEmail: 'c@test.cl',
+      items: [],
+      subtotalClp: 10000,
+      discountClp: 0,
+      totalClp: 10000,
+      paymentMethod: 'transferencia',
+      metroStation: 'Metro Baquedano',
+      deliveryDate: '2026-12-09',
+      deliveryTime: '12:00 - 13:00',
+      deliveryNotes: '',
+      exactPayment: true,
+      cashBillAmountClp: 0,
+      changeDueClp: 0,
+      status: 'cancelado',
+    },
+  ];
+  const partitioned = partitionCustomerOrders(orders, 1);
+  assert.equal(partitioned.completedPurchases.length, 1);
+  assert.equal(partitioned.pendingOrders.length, 1);
+  assert.equal(partitioned.cancelledOrders.length, 1);
+  assert.equal(partitioned.totalSpentClp, 20000);
+  assert.equal(partitioned.pointsEarnedConfirmed, 20);
+  assert.equal(partitioned.pointsPendingConfirmation, 15);
+});
+
+test('parseClpInput and formatClpInputValue support Chilean peso values such as 18990 and 18.990', () => {
+  assert.equal(parseClpInput('18990'), 18990);
+  assert.equal(parseClpInput('18.990'), 18990);
+  assert.equal(parseClpInput('$18.990'), 18990);
+  assert.equal(parseClpInput('24 990'), 24990);
+  assert.equal(parseClpInput('14,990'), 14990);
+  assert.equal(parseClpInput(''), 0);
+  assert.equal(parseClpInput(18990), 18990);
+  assert.equal(formatClpInputValue(18990), '18.990');
+  assert.equal(formatClpInputValue(0, true), '');
+  assert.equal(formatClpInputValue(0, false), '0');
+});
+
 
 

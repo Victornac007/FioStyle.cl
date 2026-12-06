@@ -17,6 +17,7 @@ import {
 } from '../../types/store';
 import { captureVideoFrameToDataUrl, compressImageFileToDataUrl } from '../../utils/imageCapture';
 import { formatClp, generateSafeId } from '../../utils/storeLogic';
+import { ClpAmountInput } from '../ClpAmountInput';
 import { SafeImage } from '../SafeImage';
 
 interface CameraProductFormProps {
@@ -494,15 +495,14 @@ export function CameraProductForm({
               <label htmlFor="prod-price" className="block text-xs text-muted mb-1">
                 Precio venta (CLP)
               </label>
-              <input
+              <ClpAmountInput
                 id="prod-price"
-                type="number"
                 min={0}
-                step={100}
                 required
                 value={priceClp}
-                onChange={(e) => setPriceClp(Number(e.target.value) || 0)}
-                className="w-full px-3.5 py-2.5 text-sm font-mono tabular-nums bg-card text-ink border border-input focus:outline-none focus:border-primary"
+                onChange={setPriceClp}
+                placeholder="Ej. 18.990"
+                className="w-full px-3.5 py-2.5 text-sm font-mono tabular-nums bg-card text-ink placeholder:text-subtle border border-input focus:outline-none focus:border-primary"
               />
             </div>
 
@@ -510,14 +510,13 @@ export function CameraProductForm({
               <label htmlFor="prod-cost" className="block text-xs text-muted mb-1">
                 Costo unitario (solo admin)
               </label>
-              <input
+              <ClpAmountInput
                 id="prod-cost"
-                type="number"
                 min={0}
-                step={100}
                 value={unitCostClp}
-                onChange={(e) => setUnitCostClp(Number(e.target.value) || 0)}
-                className="w-full px-3.5 py-2.5 text-sm font-mono tabular-nums bg-card text-ink border border-input focus:outline-none focus:border-primary"
+                onChange={setUnitCostClp}
+                placeholder="Ej. 7.800"
+                className="w-full px-3.5 py-2.5 text-sm font-mono tabular-nums bg-card text-ink placeholder:text-subtle border border-input focus:outline-none focus:border-primary"
               />
             </div>
           </div>
@@ -735,21 +734,19 @@ export function CameraProductForm({
                       </div>
                       <div>
                         <label className="block text-[11px] text-muted mb-1">Precio CLP</label>
-                        <input
-                          type="number"
+                        <ClpAmountInput
                           min={0}
-                          step={100}
                           value={variant.priceClp}
-                          onChange={(e) =>
+                          onChange={(nextPrice) =>
                             setVariants((prev) =>
                               prev.map((item, i) =>
-                                i === idx
-                                  ? { ...item, priceClp: Math.max(0, Number(e.target.value) || 0) }
-                                  : item,
+                                i === idx ? { ...item, priceClp: nextPrice } : item,
                               ),
                             )
                           }
-                          className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-card text-ink border border-input focus:outline-none focus:border-primary"
+                          placeholder="Ej. 18.990"
+                          ariaLabel={`Precio CLP de la variante ${idx + 1}`}
+                          className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-card text-ink placeholder:text-subtle border border-input focus:outline-none focus:border-primary"
                         />
                       </div>
                       <div>

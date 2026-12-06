@@ -9,10 +9,10 @@ interface NavbarProps {
   cartCount: number;
   isAuthenticated: boolean;
   isAdmin: boolean;
-  activeView: 'store' | 'admin';
+  activeView: 'store' | 'profile' | 'admin';
   colorMode: ColorMode;
   onToggleColorMode: () => void;
-  onNavigateView: (view: 'store' | 'admin') => void;
+  onNavigateView: (view: 'store' | 'profile' | 'admin') => void;
   onOpenCart: () => void;
   onOpenAccount: () => void;
 }
@@ -106,7 +106,7 @@ export function Navbar({
           >
             Garantías
           </button>
-          {isAdmin && activeView === 'admin' ? (
+          {activeView !== 'store' ? (
             <button
               type="button"
               onClick={() => onNavigateView('store')}
@@ -120,7 +120,7 @@ export function Navbar({
               onClick={onOpenAccount}
               className="hover:text-ink transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              {isAuthenticated ? 'Mi cuenta' : 'Ingresar'}
+              {isAuthenticated ? 'Mi perfil' : 'Ingresar'}
             </button>
           )}
         </nav>
@@ -202,7 +202,7 @@ export function Navbar({
           >
             Garantías y devoluciones
           </button>
-          {isAdmin && activeView === 'admin' ? (
+          {activeView !== 'store' ? (
             <button
               type="button"
               onClick={() => {
@@ -222,7 +222,7 @@ export function Navbar({
               }}
               className="text-left py-2"
             >
-              {isAuthenticated ? 'Mi cuenta y pedidos' : 'Iniciar sesión con Google'}
+              {isAuthenticated ? 'Mi perfil, puntos y pedidos' : 'Iniciar sesión con Google'}
             </button>
           )}
           <button

@@ -10,6 +10,7 @@ import {
   Minus,
   Plus,
   ShoppingBag,
+  Ticket,
   Trash2,
   X,
 } from 'lucide-react';
@@ -20,12 +21,14 @@ import type {
   Order,
   PaymentMethod,
   RewardBenefit,
+  RewardRedemption,
   StoreConfig,
   UserProfile,
 } from '../types/store';
 import {
   buildWhatsAppOrderMessage,
   buildWhatsAppUrl,
+  calculateBagDiscountSummary,
   calculateCartTotals,
   calculateChangeDue,
   formatClp,
@@ -33,6 +36,7 @@ import {
   getCartItemKey,
   validateCheckoutForm,
 } from '../utils/storeLogic';
+import { ClpAmountInput } from './ClpAmountInput';
 import { SafeImage } from './SafeImage';
 
 interface CartDrawerProps {
@@ -42,6 +46,9 @@ interface CartDrawerProps {
   userProfile: UserProfile | null;
   customerTier: RewardBenefit | null;
   welcomeTier: { title: string; discountPercent: number };
+  availableRedemptions?: RewardRedemption[];
+  selectedRedemptionId?: string | null;
+  onSelectRedemption?: (redemptionId: string | null) => void;
   isAuthenticated: boolean;
   needsRegistration: boolean;
   authUserId: string | null;
@@ -56,7 +63,10 @@ interface CartDrawerProps {
     paymentMethod: PaymentMethod;
     metroStation: string;
   }) => void;
-  onPersistOrder: (orderPayload: Omit<Order, 'id' | 'createdAt' | 'updatedAt'>) => Promise<void>;
+  onPersistOrder: (
+    orderPayload: Omit<Order, 'id' | 'createdAt' | 'updatedAt'>,
+    usedRedemptionId?: string | null,
+  ) => Promise<void>;
   onPromptSignIn: () => void;
 }
 
@@ -73,6 +83,9 @@ export function CartDrawer({
   userProfile,
   customerTier,
   welcomeTier,
+  availableRedemptions = [],
+  selectedRedemptionId = null,
+  onSelectRedemption,
   isAuthenticated,
   needsRegistration,
   authUserId,
@@ -146,9 +159,16 @@ export function CartDrawer({
   const showCreateAccountInvite = !isAuthenticated || needsRegistration;
   const discountPercent =
     isAuthenticated && userProfile && customerTier ? customerTier.discountPercent : 0;
+  const activeRedemption = useMemo(
+    () =>
+      availableRedemptions.find(
+        (r) => r.id === selectedRedemptionId && r.status === 'disponible',
+      ) ?? null,
+    [availableRedemptions, selectedRedemptionId],
+  );
   const totals = useMemo(
-    () => calculateCartTotals(items, discountPercent, 0),
-    [items, discountPercent],
+    () => calculateBagDiscountSummary(items, discountPercent, activeRedemption),
+    [items, discountPercent, activeRedemption],
   );
   const welcomeDiscountPreview = useMemo(
     () => calculateCartTotals(items, welcomeTier.discountPercent, 0),
@@ -180,6 +200,11 @@ export function CartDrawer({
     setSubmitting(true);
 
     const orderNumber = generateOrderNumber();
+    const promoNote = activeRedemption
+      ? `Cupón canjeado: ${activeRedemption.code} (${activeRedemption.rewardTitle})`
+      : '';
+    const mergedDeliveryNotes = [form.deliveryNotes.trim(), promoNote].filter(Boolean).join(' · ');
+
     const orderPayload: Omit<Order, 'id' | 'createdAt' | 'updatedAt'> = {
       orderNumber,
       userId: authUserId || 'guest',
@@ -202,7 +227,7 @@ export function CartDrawer({
       metroStation: form.metroStation.trim(),
       deliveryDate: form.deliveryDate,
       deliveryTime: form.deliveryTime,
-      deliveryNotes: form.deliveryNotes.trim(),
+      deliveryNotes: mergedDeliveryNotes.slice(0, 300),
       exactPayment: form.paymentMethod === 'efectivo' ? form.exactPayment : true,
       cashBillAmountClp:
         form.paymentMethod === 'efectivo' && !form.exactPayment ? form.cashBillAmountClp : 0,
@@ -211,7 +236,7 @@ export function CartDrawer({
     };
 
     try {
-      await onPersistOrder(orderPayload);
+      await onPersistOrder(orderPayload, activeRedemption?.id ?? null);
 
       const whatsappMessage = buildWhatsAppOrderMessage(orderPayload, storeConfig);
       const whatsappUrl = buildWhatsAppUrl(storeConfig.whatsappNumber, whatsappMessage);
@@ -364,6 +389,45 @@ export function CartDrawer({
                               ? `Completar perfil y aplicar ${welcomeTier.discountPercent}% dto.`
                               : `Crear cuenta y aplicar ${welcomeTier.discountPercent}% dto.`}
                           </button>
+                        </div>
+                      )}
+
+                      {!showCreateAccountInvite && availableRedemptions.length > 0 && (
+                        <div className="p-4 bg-accent-soft/70 border border-line-accent space-y-2.5">
+                          <div className="flex items-center gap-2 text-xs font-semibold text-accent-ink">
+                            <Ticket className="w-4 h-4 shrink-0" />
+                            <span>Promociones canjeadas disponibles ({availableRedemptions.length})</span>
+                          </div>
+                          <div className="space-y-2">
+                            {availableRedemptions.map((voucher) => {
+                              const selected = activeRedemption?.id === voucher.id;
+                              const benefit =
+                                voucher.discountAmountClp > 0
+                                  ? `-${formatClp(voucher.discountAmountClp)}`
+                                  : `-${voucher.discountPercent}%`;
+                              return (
+                                <button
+                                  key={voucher.id}
+                                  type="button"
+                                  onClick={() =>
+                                    onSelectRedemption?.(selected ? null : voucher.id)
+                                  }
+                                  className={`w-full p-2.5 border text-left flex items-center justify-between gap-2 text-xs transition-colors cursor-pointer ${
+                                    selected
+                                      ? 'bg-primary text-on-primary border-primary'
+                                      : 'bg-card text-ink border-line hover:border-primary'
+                                  }`}
+                                >
+                                  <span className="truncate font-medium">
+                                    {voucher.rewardTitle} ({voucher.code})
+                                  </span>
+                                  <span className="font-mono whitespace-nowrap shrink-0 tabular-nums">
+                                    {selected ? `Aplicado (${benefit})` : `Aplicar ${benefit}`}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
                         </div>
                       )}
 
@@ -612,20 +676,19 @@ export function CartDrawer({
                             >
                               ¿Con qué monto en efectivo pagas? (CLP)
                             </label>
-                            <input
+                            <ClpAmountInput
                               id="checkout-bill"
-                              type="number"
                               min={0}
-                              step={1000}
-                              value={form.cashBillAmountClp || ''}
-                              onChange={(e) => {
+                              allowEmptyZero
+                              value={form.cashBillAmountClp}
+                              onChange={(nextAmount) => {
                                 setForm({
                                   ...form,
-                                  cashBillAmountClp: Number(e.target.value) || 0,
+                                  cashBillAmountClp: nextAmount,
                                 });
                                 clearFieldError('cashBillAmountClp');
                               }}
-                              placeholder={`Ej. ${Math.ceil(totals.totalClp / 10000) * 10000}`}
+                              placeholder={`Ej. ${formatClp(Math.ceil(totals.totalClp / 10000) * 10000).replace('$', '')}`}
                               className="w-full px-3.5 py-2.5 text-sm font-mono tabular-nums bg-card text-ink placeholder:text-subtle border border-input focus:outline-none focus:border-primary"
                             />
                             {formErrors.cashBillAmountClp ? (
@@ -851,10 +914,18 @@ export function CartDrawer({
                     <span>Subtotal</span>
                     <span className="font-mono tabular-nums">{formatClp(totals.subtotalClp)}</span>
                   </div>
-                  {totals.discountClp > 0 && (
+                  {totals.tierDiscountClp > 0 && (
                     <div className="flex justify-between text-accent-ink">
                       <span>Descuento {customerTier?.title} ({discountPercent}%)</span>
-                      <span className="font-mono tabular-nums">-{formatClp(totals.discountClp)}</span>
+                      <span className="font-mono tabular-nums">-{formatClp(totals.tierDiscountClp)}</span>
+                    </div>
+                  )}
+                  {totals.redemptionDiscountClp > 0 && activeRedemption && (
+                    <div className="flex justify-between text-accent-ink">
+                      <span>Cupón {activeRedemption.code}</span>
+                      <span className="font-mono tabular-nums">
+                        -{formatClp(totals.redemptionDiscountClp)}
+                      </span>
                     </div>
                   )}
                   <div className="flex justify-between text-base font-semibold text-ink pt-1 border-t border-line">

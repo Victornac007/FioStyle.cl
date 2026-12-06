@@ -250,6 +250,30 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidRewardRedemption(data) {
+      return data.keys().hasAll([
+          'userId', 'rewardId', 'rewardTitle', 'code',
+          'pointsSpent', 'discountPercent', 'discountAmountClp',
+          'status', 'usedOrderNumber', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'rewardId', 'rewardTitle', 'code',
+          'pointsSpent', 'discountPercent', 'discountAmountClp',
+          'status', 'usedOrderNumber', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.userId) &&
+        isValidId(data.rewardId) &&
+        data.rewardTitle is string && data.rewardTitle.size() >= 2 && data.rewardTitle.size() <= 100 &&
+        data.code is string && data.code.size() >= 4 && data.code.size() <= 24 && data.code.matches('^[A-Z0-9_\\-]+$') &&
+        data.pointsSpent is number && data.pointsSpent >= 1 && data.pointsSpent <= 1000000 &&
+        data.discountPercent is number && data.discountPercent >= 0 && data.discountPercent <= 100 &&
+        data.discountAmountClp is number && data.discountAmountClp >= 0 && data.discountAmountClp <= 1000000 &&
+        (data.status == 'disponible' || data.status == 'usada' || data.status == 'expirada') &&
+        data.usedOrderNumber is string && data.usedOrderNumber.size() <= 32 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     function isValidFinanceEntry(data) {
       return data.keys().hasAll([
           'type', 'category', 'description', 'amountClp',
@@ -414,10 +438,17 @@ service cloud.firestore {
         (
           (isOwner(userId) &&
             incoming().role == existing().role &&
-            incoming().points == existing().points &&
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'displayName', 'phone', 'preferredMetroStation', 'updatedAt'
-            ])) ||
+            (
+              (incoming().points == existing().points &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'displayName', 'phone', 'preferredMetroStation', 'updatedAt'
+                ])) ||
+              (incoming().points >= 0 &&
+                incoming().points < existing().points &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'points', 'updatedAt'
+                ]))
+            )) ||
           (isAdmin() &&
             incoming().role == existing().role &&
             incoming().diff(existing()).affectedKeys().hasOnly([
@@ -508,7 +539,64 @@ service cloud.firestore {
       allow delete: if isVerifiedUser() && isValidId(bagId) && isAdmin();
     }
 
-    // 9. Financial Ledger (Admin Only)
+    // 9. Customer Reward Redemptions (Atomic Point Deduction + PII Protected)
+    match /reward_redemptions/{redemptionId} {
+      allow get: if isVerifiedUser() && isValidId(redemptionId) && (
+        existing().userId == request.auth.uid || isAdmin()
+      );
+      allow list: if isVerifiedUser() && (
+        resource.data.userId == request.auth.uid || isAdmin()
+      );
+      allow create: if isVerifiedUser() &&
+        isValidId(redemptionId) &&
+        isValidRewardRedemption(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'disponible' &&
+        incoming().usedOrderNumber == '' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.points >= incoming().pointsSpent &&
+        getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.points ==
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.points - incoming().pointsSpent &&
+        (
+          (exists(/databases/$(database)/documents/rewards/$(incoming().rewardId)) &&
+            get(/databases/$(database)/documents/rewards/$(incoming().rewardId)).data.active == true &&
+            get(/databases/$(database)/documents/rewards/$(incoming().rewardId)).data.type == 'perk' &&
+            get(/databases/$(database)/documents/rewards/$(incoming().rewardId)).data.pointsRequired == incoming().pointsSpent &&
+            get(/databases/$(database)/documents/rewards/$(incoming().rewardId)).data.discountPercent == incoming().discountPercent &&
+            get(/databases/$(database)/documents/rewards/$(incoming().rewardId)).data.discountAmountClp == incoming().discountAmountClp) ||
+          (!exists(/databases/$(database)/documents/rewards/$(incoming().rewardId)) &&
+            incoming().discountAmountClp <= incoming().pointsSpent * 100)
+        );
+      allow update: if isVerifiedUser() &&
+        isValidId(redemptionId) &&
+        isValidRewardRedemption(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().rewardId == existing().rewardId &&
+        incoming().rewardTitle == existing().rewardTitle &&
+        incoming().code == existing().code &&
+        incoming().pointsSpent == existing().pointsSpent &&
+        incoming().discountPercent == existing().discountPercent &&
+        incoming().discountAmountClp == existing().discountAmountClp &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'usedOrderNumber', 'updatedAt'
+          ])) ||
+          (existing().userId == request.auth.uid &&
+            existing().status == 'disponible' &&
+            incoming().status == 'usada' &&
+            incoming().usedOrderNumber.size() >= 4 &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'usedOrderNumber', 'updatedAt'
+            ]))
+        );
+      allow delete: if isVerifiedUser() && isValidId(redemptionId) && isAdmin();
+    }
+
+    // 10. Financial Ledger (Admin Only)
     match /finances/{entryId} {
       allow get: if isVerifiedUser() && isValidId(entryId) && isAdmin();
       allow list: if isVerifiedUser() && isAdmin();
@@ -532,7 +620,7 @@ service cloud.firestore {
       allow delete: if isVerifiedUser() && isValidId(entryId) && isAdmin();
     }
 
-    // 10. Admin Registry (Read own membership only, no client writes)
+    // 11. Admin Registry (Read own membership only, no client writes)
     match /admins/{adminUid} {
       allow get: if isVerifiedUser() && isValidId(adminUid) && (request.auth.uid == adminUid || isAdmin());
       allow list: if false;
