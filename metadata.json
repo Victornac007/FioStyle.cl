@@ -1,0 +1,6 @@
+{
+  "name": "Nómada Studio",
+  "description": "Tienda moderna en Santiago de Chile con catálogo dinámico, feed de Instagram en tiempo real, carrito con pago por WhatsApp y entregas en Metro, club de beneficios y panel de gestión de inventario y finanzas.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

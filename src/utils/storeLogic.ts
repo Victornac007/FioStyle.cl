@@ -1,0 +1,279 @@
+import {
+  ADMIN_EMAILS,
+  type CartItem,
+  type CheckoutFormInput,
+  type CheckoutValidationResult,
+  type FinanceEntry,
+  type FinancialSummary,
+  type Order,
+  type Product,
+  type ProductCost,
+  type RewardBenefit,
+  type StoreConfig,
+} from '../types/store';
+
+export function isVerifiedAdminEmail(email?: string | null, emailVerified?: boolean): boolean {
+  if (!emailVerified || !email) return false;
+  const normalized = email.trim().toLowerCase();
+  return ADMIN_EMAILS.includes(normalized);
+}
+
+export function formatClp(amount: number): string {
+  const safe = Number.isFinite(amount) ? Math.round(amount) : 0;
+  return '$' + safe.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+}
+
+export function generateSafeId(prefix: string): string {
+  const cleanPrefix = prefix.replace(/[^a-zA-Z0-9_-]/g, '') || 'id';
+  const randomPart = Math.random().toString(36).slice(2, 8);
+  return `${cleanPrefix}-${Date.now().toString(36)}-${randomPart}`;
+}
+
+export function generateOrderNumber(): string {
+  const suffix = Math.floor(1000 + Math.random() * 9000);
+  return `FIO-${suffix}`;
+}
+
+export function calculateCartTotals(
+  items: CartItem[],
+  discountPercent = 0,
+  discountAmountClp = 0,
+): {
+  itemCount: number;
+  subtotalClp: number;
+  discountClp: number;
+  totalClp: number;
+} {
+  const itemCount = items.reduce((sum, item) => sum + Math.max(0, item.quantity), 0);
+  const subtotalClp = items.reduce(
+    (sum, item) => sum + Math.max(0, item.priceClp) * Math.max(0, item.quantity),
+    0,
+  );
+  const percentDiscount =
+    discountPercent > 0 ? Math.round((subtotalClp * Math.min(discountPercent, 100)) / 100) : 0;
+  const rawDiscount = Math.max(percentDiscount, Math.max(0, Math.round(discountAmountClp)));
+  const discountClp = Math.min(subtotalClp, rawDiscount);
+  const totalClp = Math.max(0, subtotalClp - discountClp);
+
+  return { itemCount, subtotalClp, discountClp, totalClp };
+}
+
+export function calculateChangeDue(
+  totalClp: number,
+  exactPayment: boolean,
+  cashBillAmountClp: number,
+): { changeDueClp: number; error: string | null } {
+  if (exactPayment) {
+    return { changeDueClp: 0, error: null };
+  }
+  if (!Number.isFinite(cashBillAmountClp) || cashBillAmountClp <= 0) {
+    return { changeDueClp: 0, error: 'Indica con qué monto en efectivo pagarás.' };
+  }
+  if (cashBillAmountClp < totalClp) {
+    return {
+      changeDueClp: 0,
+      error: `El monto ingresado debe ser igual o mayor al total (${formatClp(totalClp)}).`,
+    };
+  }
+  return { changeDueClp: Math.round(cashBillAmountClp - totalClp), error: null };
+}
+
+export function validateCheckoutForm(
+  input: CheckoutFormInput,
+  totalClp: number,
+  itemCount: number,
+): CheckoutValidationResult {
+  const errors: CheckoutValidationResult['errors'] = {};
+
+  if (itemCount <= 0 || totalClp <= 0) {
+    errors.cart = 'Tu bolsa está vacía. Agrega al menos un producto.';
+  }
+
+  if (!input.customerName.trim() || input.customerName.trim().length < 2) {
+    errors.customerName = 'Ingresa tu nombre completo.';
+  }
+
+  const digitsPhone = input.customerPhone.replace(/\D/g, '');
+  if (digitsPhone.length < 8) {
+    errors.customerPhone = 'Ingresa un teléfono de contacto válido (ej. +56 9 1234 5678).';
+  }
+
+  let changeDueClp = 0;
+
+  if (input.paymentMethod === 'efectivo') {
+    if (!input.metroStation.trim()) {
+      errors.metroStation = 'Selecciona la estación de Metro de Santiago para la entrega.';
+    }
+    if (!input.deliveryDate.trim()) {
+      errors.deliveryDate = 'Selecciona la fecha de entrega programada.';
+    }
+    if (!input.deliveryTime.trim()) {
+      errors.deliveryTime = 'Selecciona el bloque horario de entrega.';
+    }
+
+    const changeResult = calculateChangeDue(totalClp, input.exactPayment, input.cashBillAmountClp);
+    if (changeResult.error) {
+      errors.cashBillAmountClp = changeResult.error;
+    } else {
+      changeDueClp = changeResult.changeDueClp;
+    }
+  }
+
+  return {
+    valid: Object.keys(errors).length === 0,
+    errors,
+    changeDueClp,
+  };
+}
+
+export function buildWhatsAppOrderMessage(
+  order: Pick<
+    Order,
+    | 'orderNumber'
+    | 'customerName'
+    | 'customerPhone'
+    | 'items'
+    | 'subtotalClp'
+    | 'discountClp'
+    | 'totalClp'
+    | 'paymentMethod'
+    | 'metroStation'
+    | 'deliveryDate'
+    | 'deliveryTime'
+    | 'deliveryNotes'
+    | 'exactPayment'
+    | 'cashBillAmountClp'
+    | 'changeDueClp'
+  >,
+  storeConfig: Pick<StoreConfig, 'storeName'>,
+): string {
+  const lines: string[] = [
+    `Hola ${storeConfig.storeName}, quiero confirmar mi pedido *#${order.orderNumber}*:`,
+    '',
+    '*Productos:*',
+    ...order.items.map(
+      (item) =>
+        `• ${item.quantity}x ${item.title} (${formatClp(item.priceClp * item.quantity)})`,
+    ),
+    '',
+    `Subtotal: ${formatClp(order.subtotalClp)}`,
+  ];
+
+  if (order.discountClp > 0) {
+    lines.push(`Descuento Club: -${formatClp(order.discountClp)}`);
+  }
+
+  lines.push(`*Total a pagar: ${formatClp(order.totalClp)}*`);
+  lines.push('');
+  lines.push(`*Cliente:* ${order.customerName}`);
+  lines.push(`*Teléfono:* ${order.customerPhone}`);
+
+  if (order.paymentMethod === 'transferencia') {
+    lines.push('*Medio de pago:* Transferencia bancaria');
+    lines.push('Quedo atento/a para enviar el comprobante y coordinar la entrega.');
+  } else {
+    lines.push('*Medio de pago:* Efectivo (entrega presencial)');
+    lines.push(`*Estación Metro Santiago:* ${order.metroStation}`);
+    lines.push(`*Fecha programada:* ${order.deliveryDate}`);
+    lines.push(`*Horario:* ${order.deliveryTime}`);
+    if (order.exactPayment) {
+      lines.push('*Efectivo:* Pago exacto (sin vuelto)');
+    } else {
+      lines.push(
+        `*Efectivo:* Pago con ${formatClp(order.cashBillAmountClp)} (necesito vuelto de ${formatClp(order.changeDueClp)})`,
+      );
+    }
+    if (order.deliveryNotes.trim()) {
+      lines.push(`*Referencia:* ${order.deliveryNotes.trim()}`);
+    }
+  }
+
+  return lines.join('\n');
+}
+
+export function buildWhatsAppUrl(whatsappNumber: string, message: string): string {
+  const cleanDigits = whatsappNumber.replace(/\D/g, '') || '56998765432';
+  return `https://wa.me/${cleanDigits}?text=${encodeURIComponent(message)}`;
+}
+
+export function calculatePointsEarned(totalClp: number, pointsPerThousandClp = 1): number {
+  if (!Number.isFinite(totalClp) || totalClp <= 0 || pointsPerThousandClp <= 0) return 0;
+  return Math.floor((totalClp / 1000) * pointsPerThousandClp);
+}
+
+export function getCustomerTier(points: number, rewards: RewardBenefit[]): RewardBenefit | null {
+  const activeTiers = rewards
+    .filter((r) => r.type === 'tier' && r.active)
+    .sort((a, b) => a.pointsRequired - b.pointsRequired);
+
+  if (activeTiers.length === 0) return null;
+
+  let current = activeTiers[0];
+  for (const tier of activeTiers) {
+    if (points >= tier.pointsRequired) {
+      current = tier;
+    }
+  }
+  return current;
+}
+
+export function calculateFinancialSummary(
+  products: Product[],
+  productCosts: Record<string, ProductCost>,
+  orders: Order[],
+  finances: FinanceEntry[],
+): FinancialSummary {
+  const orderRevenue = orders
+    .filter((o) => o.status === 'confirmado' || o.status === 'entregado')
+    .reduce((sum, o) => sum + o.totalClp, 0);
+
+  const manualIncome = finances
+    .filter((f) => f.type === 'ingreso' && !f.referenceOrderId)
+    .reduce((sum, f) => sum + f.amountClp, 0);
+
+  const totalRevenueClp = orderRevenue + manualIncome;
+
+  const totalExpensesClp = finances
+    .filter((f) => f.type === 'gasto')
+    .reduce((sum, f) => sum + f.amountClp, 0);
+
+  const estimatedCogsClp = orders
+    .filter((o) => o.status === 'confirmado' || o.status === 'entregado')
+    .reduce((sum, order) => {
+      const orderCogs = order.items.reduce((itemSum, item) => {
+        const unitCost = productCosts[item.productId]?.unitCostClp ?? Math.round(item.priceClp * 0.45);
+        return itemSum + unitCost * item.quantity;
+      }, 0);
+      return sum + orderCogs;
+    }, 0);
+
+  const netProfitClp = totalRevenueClp - totalExpensesClp - estimatedCogsClp;
+
+  const inventoryRetailValueClp = products.reduce(
+    (sum, p) => sum + Math.max(0, p.priceClp) * Math.max(0, p.stock),
+    0,
+  );
+
+  const inventoryCostValueClp = products.reduce((sum, p) => {
+    const unitCost = productCosts[p.id]?.unitCostClp ?? Math.round(p.priceClp * 0.45);
+    return sum + unitCost * Math.max(0, p.stock);
+  }, 0);
+
+  const lowStockCount = products.filter((p) => p.active && p.stock <= p.minStock).length;
+  const pendingOrdersCount = orders.filter((o) => o.status === 'pendiente').length;
+  const completedOrdersCount = orders.filter(
+    (o) => o.status === 'confirmado' || o.status === 'entregado',
+  ).length;
+
+  return {
+    totalRevenueClp,
+    totalExpensesClp,
+    estimatedCogsClp,
+    netProfitClp,
+    inventoryRetailValueClp,
+    inventoryCostValueClp,
+    lowStockCount,
+    pendingOrdersCount,
+    completedOrdersCount,
+  };
+}

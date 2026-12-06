@@ -1,0 +1,194 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  buildWhatsAppOrderMessage,
+  buildWhatsAppUrl,
+  calculateCartTotals,
+  calculateChangeDue,
+  calculateFinancialSummary,
+  calculatePointsEarned,
+  formatClp,
+  getCustomerTier,
+  isVerifiedAdminEmail,
+  validateCheckoutForm,
+} from './storeLogic';
+import { SEED_FINANCES, SEED_PRODUCT_COSTS, SEED_PRODUCTS, SEED_REWARDS } from '../data/seedData';
+import { DEFAULT_STORE_THEME, STORE_THEMES, isValidStoreThemeId, resolveStoreTheme } from '../data/themes';
+import type { Order } from '../types/store';
+
+test('formatClp formats Chilean pesos with thousands separators', () => {
+  assert.equal(formatClp(89900), '$89.900');
+  assert.equal(formatClp(0), '$0');
+  assert.equal(formatClp(1250000), '$1.250.000');
+});
+
+test('calculateCartTotals computes subtotal, discount, and net total', () => {
+  const totals = calculateCartTotals(
+    [
+      { productId: 'p1', title: 'Tote', sku: 'S1', priceClp: 50000, quantity: 2, maxStock: 5, image: '' },
+      { productId: 'p2', title: 'Vela', sku: 'S2', priceClp: 20000, quantity: 1, maxStock: 10, image: '' },
+    ],
+    10,
+    0,
+  );
+  assert.equal(totals.itemCount, 3);
+  assert.equal(totals.subtotalClp, 120000);
+  assert.equal(totals.discountClp, 12000);
+  assert.equal(totals.totalClp, 108000);
+});
+
+test('calculateChangeDue handles exact payment, valid bill, and insufficient bill', () => {
+  assert.deepEqual(calculateChangeDue(28900, true, 0), { changeDueClp: 0, error: null });
+  assert.deepEqual(calculateChangeDue(28900, false, 40000), { changeDueClp: 11100, error: null });
+  const low = calculateChangeDue(28900, false, 20000);
+  assert.equal(low.changeDueClp, 0);
+  assert.ok(low.error && low.error.includes('$28.900'));
+});
+
+test('validateCheckoutForm enforces Santiago Metro station, schedule, and cash bill for cash orders', () => {
+  const invalidCash = validateCheckoutForm(
+    {
+      customerName: 'Camila Rojas',
+      customerPhone: '+56 9 8123 4567',
+      customerEmail: 'camila@example.com',
+      paymentMethod: 'efectivo',
+      metroStation: '',
+      deliveryDate: '',
+      deliveryTime: '',
+      deliveryNotes: '',
+      exactPayment: false,
+      cashBillAmountClp: 10000,
+    },
+    28900,
+    1,
+  );
+  assert.equal(invalidCash.valid, false);
+  assert.ok(invalidCash.errors.metroStation);
+  assert.ok(invalidCash.errors.deliveryDate);
+  assert.ok(invalidCash.errors.deliveryTime);
+  assert.ok(invalidCash.errors.cashBillAmountClp);
+
+  const validCash = validateCheckoutForm(
+    {
+      customerName: 'Camila Rojas',
+      customerPhone: '+56 9 8123 4567',
+      customerEmail: 'camila@example.com',
+      paymentMethod: 'efectivo',
+      metroStation: 'L1 · Los Leones',
+      deliveryDate: '2026-12-08',
+      deliveryTime: '17:00 - 18:00',
+      deliveryNotes: 'Salida Nueva Providencia',
+      exactPayment: false,
+      cashBillAmountClp: 40000,
+    },
+    28900,
+    1,
+  );
+  assert.equal(validCash.valid, true);
+  assert.equal(validCash.changeDueClp, 11100);
+});
+
+test('buildWhatsAppOrderMessage and buildWhatsAppUrl include Metro station and change details', () => {
+  const msg = buildWhatsAppOrderMessage(
+    {
+      orderNumber: 'FIO-4021',
+      customerName: 'Camila Rojas',
+      customerPhone: '+56 9 8123 4567',
+      items: [{ productId: 'p1', title: 'Top Asimétrico Drapeado', sku: 'FIO-TP-001', priceClp: 28900, quantity: 1 }],
+      subtotalClp: 28900,
+      discountClp: 0,
+      totalClp: 28900,
+      paymentMethod: 'efectivo',
+      metroStation: 'L1 · Los Leones',
+      deliveryDate: '2026-12-08',
+      deliveryTime: '17:00 - 18:00',
+      deliveryNotes: 'Cambio de andén',
+      exactPayment: false,
+      cashBillAmountClp: 40000,
+      changeDueClp: 11100,
+    },
+    { storeName: 'FioStyle.cl' },
+  );
+
+  assert.ok(msg.includes('FIO-4021'));
+  assert.ok(msg.includes('FioStyle.cl'));
+  assert.ok(msg.includes('L1 · Los Leones'));
+  assert.ok(msg.includes('17:00 - 18:00'));
+  assert.ok(msg.includes('$40.000'));
+  assert.ok(msg.includes('$11.100'));
+
+  const url = buildWhatsAppUrl('+56 9 9876 5432', msg);
+  assert.ok(url.startsWith('https://wa.me/56998765432?text='));
+});
+
+test('loyalty points and customer tier progression work accurately', () => {
+  assert.equal(calculatePointsEarned(89900, 1), 89);
+  assert.equal(getCustomerTier(50, SEED_REWARDS)?.title, 'Nivel Esencial');
+  assert.equal(getCustomerTier(180, SEED_REWARDS)?.title, 'Nivel Fio Lover');
+  assert.equal(getCustomerTier(450, SEED_REWARDS)?.title, 'Nivel Embajadora FS');
+});
+
+test('calculateFinancialSummary aggregates revenue, COGS, expenses, and low stock', () => {
+  const sampleOrders: Order[] = [
+    {
+      id: 'ord-1',
+      orderNumber: 'FIO-1001',
+      userId: 'u1',
+      customerName: 'Sofía Pérez',
+      customerPhone: '+56911112222',
+      customerEmail: 'sofia@test.cl',
+      items: [{ productId: 'prod-top-asimetrico', title: 'Top Asimétrico Drapeado', sku: 'FIO-TP-001', priceClp: 18990, quantity: 1 }],
+      subtotalClp: 18990,
+      discountClp: 0,
+      totalClp: 18990,
+      paymentMethod: 'transferencia',
+      metroStation: '',
+      deliveryDate: '',
+      deliveryTime: '',
+      deliveryNotes: '',
+      exactPayment: true,
+      cashBillAmountClp: 0,
+      changeDueClp: 0,
+      status: 'confirmado',
+    },
+  ];
+  const summary = calculateFinancialSummary(SEED_PRODUCTS, SEED_PRODUCT_COSTS, sampleOrders, SEED_FINANCES);
+  assert.equal(summary.totalRevenueClp, 18990 + 248900);
+  assert.equal(summary.totalExpensesClp, 86000 + 25000);
+  assert.equal(summary.estimatedCogsClp, 7800);
+  assert.equal(summary.netProfitClp, 18990 + 248900 - 111000 - 7800);
+  assert.equal(summary.lowStockCount, 1); // prod-top-animal-print has stock 2 <= minStock 3
+});
+
+test('isVerifiedAdminEmail authorizes all 4 admin emails only when verified and rejects others', () => {
+  const authorized = [
+    'ostosjesus8@gmail.com',
+    'gutierrezfiorela654@gmail.com',
+    'victornac38@gmail.com',
+    'carmenvherrera01@gmail.com',
+  ];
+
+  for (const email of authorized) {
+    assert.equal(isVerifiedAdminEmail(email, true), true);
+    assert.equal(isVerifiedAdminEmail(`  ${email.toUpperCase()}  `, true), true);
+    assert.equal(isVerifiedAdminEmail(email, false), false);
+    assert.equal(isVerifiedAdminEmail(email, undefined), false);
+  }
+
+  assert.equal(isVerifiedAdminEmail('cliente@gmail.com', true), false);
+  assert.equal(isVerifiedAdminEmail('', true), false);
+  assert.equal(isVerifiedAdminEmail(null, true), false);
+});
+
+test('store themes expose 3 profiles and resolveStoreTheme validates safely', () => {
+  assert.equal(STORE_THEMES.length, 3);
+  assert.equal(isValidStoreThemeId('fiostyle-espresso'), true);
+  assert.equal(isValidStoreThemeId('compras-premium'), true);
+  assert.equal(isValidStoreThemeId('moda-rosa'), true);
+  assert.equal(isValidStoreThemeId('unknown-theme'), false);
+
+  assert.equal(resolveStoreTheme('compras-premium'), 'compras-premium');
+  assert.equal(resolveStoreTheme('moda-rosa'), 'moda-rosa');
+  assert.equal(resolveStoreTheme(undefined), DEFAULT_STORE_THEME);
+  assert.equal(resolveStoreTheme('malicious'), DEFAULT_STORE_THEME);
+});

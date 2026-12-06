@@ -1,0 +1,200 @@
+{
+  "entities": {
+    "Product": {
+      "title": "Product",
+      "description": "Public storefront product with multi-photo carousel, features, price, and inventory counts.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "sku": { "type": "string", "minLength": 2, "maxLength": 40, "pattern": "^[A-Za-z0-9_\\-]+$" },
+        "category": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "description": { "type": "string", "minLength": 5, "maxLength": 1200 },
+        "features": { "type": "array", "description": "Up to 12 concise product characteristics." },
+        "priceClp": { "type": "number" },
+        "stock": { "type": "number" },
+        "minStock": { "type": "number" },
+        "images": { "type": "array", "description": "1 to 6 image paths or compressed data URLs for the product carousel." },
+        "featured": { "type": "boolean" },
+        "active": { "type": "boolean" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "sku", "category", "description", "features", "priceClp", "stock", "minStock", "images", "featured", "active", "createdBy", "createdAt", "updatedAt"]
+    },
+    "ProductCost": {
+      "title": "ProductCost",
+      "description": "Confidential admin-only unit cost and supplier notes per product.",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "unitCostClp": { "type": "number" },
+        "supplier": { "type": "string", "maxLength": 120 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["productId", "unitCostClp", "supplier", "updatedAt"]
+    },
+    "StoreConfig": {
+      "title": "StoreConfig",
+      "description": "Publicly readable, admin-editable store settings including policies, WhatsApp contact, Instagram handle, and transfer instructions.",
+      "type": "object",
+      "properties": {
+        "storeName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "instagramHandle": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "whatsappNumber": { "type": "string", "minLength": 8, "maxLength": 20, "pattern": "^[0-9]+$" },
+        "bankTransferInstructions": { "type": "string", "maxLength": 1500 },
+        "warrantyPolicy": { "type": "string", "maxLength": 6000 },
+        "returnsPolicy": { "type": "string", "maxLength": 6000 },
+        "metroDeliveryPolicy": { "type": "string", "maxLength": 4000 },
+        "pointsPerThousandClp": { "type": "number" },
+        "themeId": { "type": "string", "enum": ["fiostyle-espresso", "compras-premium", "moda-rosa"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["storeName", "instagramHandle", "whatsappNumber", "bankTransferInstructions", "warrantyPolicy", "returnsPolicy", "metroDeliveryPolicy", "pointsPerThousandClp", "updatedAt"]
+    },
+    "RewardBenefit": {
+      "title": "RewardBenefit",
+      "description": "Admin-editable loyalty program tiers and redeemable perks.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "description": { "type": "string", "minLength": 4, "maxLength": 400 },
+        "type": { "type": "string", "enum": ["tier", "perk"] },
+        "pointsRequired": { "type": "number" },
+        "discountPercent": { "type": "number" },
+        "discountAmountClp": { "type": "number" },
+        "active": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "description", "type", "pointsRequired", "discountPercent", "discountAmountClp", "active", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "InstagramPost": {
+      "title": "InstagramPost",
+      "description": "Real-time featured Instagram post synced to the storefront.",
+      "type": "object",
+      "properties": {
+        "caption": { "type": "string", "minLength": 2, "maxLength": 500 },
+        "imageUrl": { "type": "string", "minLength": 5, "maxLength": 160000 },
+        "permalink": { "type": "string", "maxLength": 300 },
+        "linkedProductId": { "type": "string", "maxLength": 128 },
+        "likesCount": { "type": "number" },
+        "featured": { "type": "boolean" },
+        "publishedLabel": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["caption", "imageUrl", "permalink", "linkedProductId", "likesCount", "featured", "publishedLabel", "createdAt", "updatedAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Isolated customer profile containing PII and loyalty balance.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "displayName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "preferredMetroStation": { "type": "string", "maxLength": 100 },
+        "role": { "type": "string", "enum": ["customer", "admin"] },
+        "points": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "phone", "preferredMetroStation", "role", "points", "createdAt", "updatedAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Customer purchase order with payment method, Metro de Santiago delivery schedule, and change requirement.",
+      "type": "object",
+      "properties": {
+        "orderNumber": { "type": "string", "minLength": 4, "maxLength": 32, "pattern": "^[A-Za-z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "customerPhone": { "type": "string", "minLength": 6, "maxLength": 30 },
+        "customerEmail": { "type": "string", "maxLength": 160 },
+        "items": { "type": "array", "description": "Up to 25 ordered line items." },
+        "subtotalClp": { "type": "number" },
+        "discountClp": { "type": "number" },
+        "totalClp": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["transferencia", "efectivo"] },
+        "metroStation": { "type": "string", "maxLength": 120 },
+        "deliveryDate": { "type": "string", "maxLength": 20 },
+        "deliveryTime": { "type": "string", "maxLength": 20 },
+        "deliveryNotes": { "type": "string", "maxLength": 300 },
+        "exactPayment": { "type": "boolean" },
+        "cashBillAmountClp": { "type": "number" },
+        "changeDueClp": { "type": "number" },
+        "status": { "type": "string", "enum": ["pendiente", "confirmado", "entregado", "cancelado"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderNumber", "userId", "customerName", "customerPhone", "customerEmail", "items", "subtotalClp", "discountClp", "totalClp", "paymentMethod", "metroStation", "deliveryDate", "deliveryTime", "deliveryNotes", "exactPayment", "cashBillAmountClp", "changeDueClp", "status", "createdAt", "updatedAt"]
+    },
+    "FinanceEntry": {
+      "title": "FinanceEntry",
+      "description": "Admin-only business financial ledger entry for income and expenses.",
+      "type": "object",
+      "properties": {
+        "type": { "type": "string", "enum": ["ingreso", "gasto"] },
+        "category": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "description": { "type": "string", "minLength": 2, "maxLength": 240 },
+        "amountClp": { "type": "number" },
+        "dateIso": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "referenceOrderId": { "type": "string", "maxLength": 128 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["type", "category", "description", "amountClp", "dateIso", "referenceOrderId", "createdBy", "createdAt", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Authoritative database admin registry.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email", "maxLength": 160 }
+      },
+      "required": ["email"]
+    }
+  },
+  "firestore": {
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Public product catalog documents."
+    },
+    "/product_costs/{productId}": {
+      "schema": { "$ref": "#/entities/ProductCost" },
+      "description": "Admin-only confidential unit cost records keyed by productId."
+    },
+    "/store_config/{configId}": {
+      "schema": { "$ref": "#/entities/StoreConfig" },
+      "description": "Singleton store settings and editable policies at /store_config/main."
+    },
+    "/rewards/{rewardId}": {
+      "schema": { "$ref": "#/entities/RewardBenefit" },
+      "description": "Editable loyalty tiers and redeemable benefits."
+    },
+    "/instagram_posts/{postId}": {
+      "schema": { "$ref": "#/entities/InstagramPost" },
+      "description": "Real-time featured Instagram updates."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private customer profiles strictly isolated to owner or admin."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Customer orders isolated to order owner or admin."
+    },
+    "/finances/{entryId}": {
+      "schema": { "$ref": "#/entities/FinanceEntry" },
+      "description": "Admin-only income and expense financial ledger."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Read-only admin membership records."
+    }
+  }
+}
