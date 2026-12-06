@@ -173,6 +173,29 @@ export interface Order {
   updatedAt?: unknown;
 }
 
+export type ShoppingBagStatus = 'abierta' | 'contactada' | 'concretada' | 'vacia';
+
+export interface ShoppingBagRecord {
+  id: string;
+  sessionToken: string;
+  userId: string;
+  hasAccount: boolean;
+  customerName: string;
+  customerPhone: string;
+  customerEmail: string;
+  items: OrderItem[];
+  itemCount: number;
+  subtotalClp: number;
+  discountClp: number;
+  totalClp: number;
+  paymentMethod: PaymentMethod;
+  metroStation: string;
+  convertedOrderNumber: string;
+  status: ShoppingBagStatus;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
 export type FinanceEntryType = 'ingreso' | 'gasto';
 
 export interface FinanceEntry {

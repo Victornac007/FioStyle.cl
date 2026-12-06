@@ -8,7 +8,6 @@ import {
   LayoutGrid,
   Plus,
   Search,
-  ShieldCheck,
   Square,
   X,
 } from 'lucide-react';
@@ -41,12 +40,10 @@ interface StorefrontViewProps {
   storeConfig: StoreConfig;
   activeTheme: StoreThemeId;
   isAuthenticated: boolean;
-  isAdmin: boolean;
   userProfile: UserProfile | null;
   onSelectProduct: (product: Product) => void;
   onQuickAdd: (product: Product, variant?: ProductVariant | null) => void;
   onOpenAccount: () => void;
-  onOpenAdmin: () => void;
 }
 
 const EDITORIAL_EASE = [0.16, 1, 0.3, 1] as const;
@@ -58,12 +55,10 @@ export function StorefrontView({
   storeConfig,
   activeTheme,
   isAuthenticated,
-  isAdmin,
   userProfile,
   onSelectProduct,
   onQuickAdd,
   onOpenAccount,
-  onOpenAdmin,
 }: StorefrontViewProps) {
   const [selectedCategory, setSelectedCategory] = useState<string>('Todos');
   const [searchQuery, setSearchQuery] = useState('');
@@ -250,28 +245,19 @@ export function StorefrontView({
                   <ArrowRight className="relative w-4 h-4 transition-transform duration-200 group-hover:translate-x-1" />
                 </a>
 
-                {isAdmin ? (
-                  <button
-                    type="button"
-                    onClick={onOpenAdmin}
-                    className="inline-flex items-center gap-2 px-5 py-3.5 border border-primary text-primary text-sm font-medium hover:bg-primary hover:text-on-primary transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    <ShieldCheck className="w-4 h-4" />
-                    <span>Panel de Administrador</span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={onOpenAccount}
-                    className="inline-flex items-center gap-2 px-5 py-3.5 border border-input text-ink text-sm font-medium hover:border-primary hover:text-accent-ink transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    <span>
-                      {isAuthenticated
-                        ? `Club FioStyle · ${userProfile?.points ?? 0} pts`
-                        : 'Iniciar sesión con Google'}
-                    </span>
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={onOpenAccount}
+                  className="inline-flex items-center gap-2 px-5 py-3.5 border border-input text-ink text-sm font-medium hover:border-primary hover:text-accent-ink transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <span>
+                    {isAuthenticated
+                      ? userProfile
+                        ? `Club FioStyle · ${userProfile.points} pts`
+                        : 'Mi cuenta'
+                      : 'Iniciar sesión con Google'}
+                  </span>
+                </button>
               </motion.div>
 
               <motion.div
@@ -1056,10 +1042,10 @@ export function StorefrontView({
             </a>
             <button
               type="button"
-              onClick={isAdmin ? onOpenAdmin : onOpenAccount}
+              onClick={onOpenAccount}
               className="hover:text-ink cursor-pointer"
             >
-              {isAdmin ? 'Panel Admin' : 'Mi cuenta'}
+              Mi cuenta
             </button>
           </div>
         </div>

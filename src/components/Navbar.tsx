@@ -106,17 +106,13 @@ export function Navbar({
           >
             Garantías
           </button>
-          {isAdmin ? (
+          {isAdmin && activeView === 'admin' ? (
             <button
               type="button"
-              onClick={() => onNavigateView(activeView === 'admin' ? 'store' : 'admin')}
-              className={`transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                activeView === 'admin'
-                  ? 'text-accent-ink underline underline-offset-4'
-                  : 'text-ink hover:text-accent-ink'
-              }`}
+              onClick={() => onNavigateView('store')}
+              className="text-accent-ink underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              {activeView === 'admin' ? 'Ver tienda' : 'Panel Admin'}
+              Ver tienda
             </button>
           ) : (
             <button
@@ -206,16 +202,16 @@ export function Navbar({
           >
             Garantías y devoluciones
           </button>
-          {isAdmin ? (
+          {isAdmin && activeView === 'admin' ? (
             <button
               type="button"
               onClick={() => {
                 setMobileMenuOpen(false);
-                onNavigateView(activeView === 'admin' ? 'store' : 'admin');
+                onNavigateView('store');
               }}
               className="text-left py-2 text-accent-ink font-semibold"
             >
-              {activeView === 'admin' ? 'Volver a la tienda' : 'Abrir Panel de Administrador'}
+              Volver a la tienda
             </button>
           ) : (
             <button

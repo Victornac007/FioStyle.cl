@@ -33,6 +33,8 @@ import {
   type ProductCost,
   type ProductVariant,
   type RewardBenefit,
+  type ShoppingBagRecord,
+  type ShoppingBagStatus,
   type StoreConfig,
   type UserProfile,
 } from '../types/store';
@@ -40,6 +42,7 @@ import {
   calculatePointsEarned,
   deductProductStockForOrderItem,
   generateSafeId,
+  getRecordTimeMs,
   resolveEffectiveWhatsAppNumber,
 } from '../utils/storeLogic';
 
@@ -173,13 +176,49 @@ export function subscribeOrders(
   return onSnapshot(
     q,
     (snap) => {
-      const list: Order[] = snap.docs.map((d) => ({
-        id: d.id,
-        ...(d.data() as Omit<Order, 'id'>),
-      }));
+      const list: Order[] = snap.docs
+        .map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<Order, 'id'>),
+        }))
+        .sort((a, b) => getRecordTimeMs(b.createdAt) - getRecordTimeMs(a.createdAt));
       onData(list);
     },
     (error) => {
+      handleFirestoreError(error, OperationType.LIST, path);
+    },
+  );
+}
+
+export function subscribeShoppingBags(
+  onData: (bags: ShoppingBagRecord[]) => void,
+  onPermissionDenied?: (denied: boolean) => void,
+): Unsubscribe {
+  const path = 'shopping_bags';
+  const q = query(collection(db, path), limit(100));
+
+  return onSnapshot(
+    q,
+    (snap) => {
+      onPermissionDenied?.(false);
+      const list: ShoppingBagRecord[] = snap.docs
+        .map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<ShoppingBagRecord, 'id'>),
+        }))
+        .sort((a, b) => getRecordTimeMs(b.updatedAt) - getRecordTimeMs(a.updatedAt));
+      onData(list);
+    },
+    (error) => {
+      const code =
+        typeof error === 'object' && error !== null && 'code' in error
+          ? String((error as { code?: unknown }).code)
+          : '';
+      if (code === 'permission-denied') {
+        onData([]);
+        onPermissionDenied?.(true);
+        return;
+      }
       handleFirestoreError(error, OperationType.LIST, path);
     },
   );
@@ -574,7 +613,7 @@ export async function updateOrderStatusAsAdmin(
         }
       }
 
-      if (order.userId && order.userId !== adminUid) {
+      if (order.userId && order.userId !== 'guest' && order.userId !== adminUid) {
         const userSnap = await getDoc(doc(db, 'users', order.userId));
         if (userSnap.exists()) {
           const currentPoints = Number((userSnap.data() as UserProfile).points) || 0;
@@ -590,6 +629,101 @@ export async function updateOrderStatusAsAdmin(
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function upsertShoppingBagSession(
+  bagId: string,
+  isCreatedInCloud: boolean,
+  payload: Omit<ShoppingBagRecord, 'id' | 'createdAt' | 'updatedAt'>,
+): Promise<{ createdNewId?: string }> {
+  const sanitizedItems = payload.items.slice(0, SCHEMA_LIMITS.ORDER_ITEMS_MAX).map((item) => ({
+    productId: item.productId,
+    title: clampStr(item.title, SCHEMA_LIMITS.PRODUCT_TITLE_MAX),
+    sku: clampStr(item.sku, SCHEMA_LIMITS.PRODUCT_SKU_MAX),
+    priceClp: Math.max(0, Math.round(item.priceClp)),
+    quantity: Math.max(1, Math.round(item.quantity)),
+    ...(item.variantId ? { variantId: clampStr(item.variantId, 80) } : {}),
+    ...(item.variantName ? { variantName: clampStr(item.variantName, 60) } : {}),
+  }));
+
+  const mutableFields = {
+    userId: payload.userId || 'guest',
+    hasAccount: Boolean(payload.hasAccount),
+    customerName: clampStr(payload.customerName, 100),
+    customerPhone: clampStr(payload.customerPhone, 30),
+    customerEmail: clampStr(payload.customerEmail, 160),
+    items: sanitizedItems,
+    itemCount: Math.max(0, Math.min(100, Math.round(payload.itemCount))),
+    subtotalClp: Math.max(0, Math.round(payload.subtotalClp)),
+    discountClp: Math.max(0, Math.round(payload.discountClp)),
+    totalClp: Math.max(0, Math.round(payload.totalClp)),
+    paymentMethod: payload.paymentMethod === 'efectivo' ? 'efectivo' : 'transferencia',
+    metroStation: clampStr(payload.metroStation, 120),
+    convertedOrderNumber: clampStr(payload.convertedOrderNumber, 32),
+    status: payload.status,
+  };
+
+  if (!isCreatedInCloud) {
+    await setDoc(doc(db, 'shopping_bags', bagId), {
+      sessionToken: payload.sessionToken,
+      ...mutableFields,
+      status: 'abierta',
+      convertedOrderNumber: '',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return {};
+  }
+
+  try {
+    await updateDoc(doc(db, 'shopping_bags', bagId), {
+      ...mutableFields,
+      updatedAt: serverTimestamp(),
+    });
+    return {};
+  } catch (error) {
+    const code =
+      typeof error === 'object' && error !== null && 'code' in error
+        ? String((error as { code?: unknown }).code)
+        : '';
+    if (code === 'not-found' && payload.status === 'abierta') {
+      const freshBagId = generateSafeId('bag');
+      await setDoc(doc(db, 'shopping_bags', freshBagId), {
+        sessionToken: payload.sessionToken,
+        ...mutableFields,
+        status: 'abierta',
+        convertedOrderNumber: '',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      return { createdNewId: freshBagId };
+    }
+    throw error;
+  }
+}
+
+export async function updateShoppingBagStatusAsAdmin(
+  bagId: string,
+  status: ShoppingBagStatus,
+): Promise<void> {
+  const path = `shopping_bags/${bagId}`;
+  try {
+    await updateDoc(doc(db, 'shopping_bags', bagId), {
+      status,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteShoppingBagAsAdmin(bagId: string): Promise<void> {
+  const path = `shopping_bags/${bagId}`;
+  try {
+    await deleteDoc(doc(db, 'shopping_bags', bagId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
 

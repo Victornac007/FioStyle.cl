@@ -475,3 +475,92 @@ export function resolveCatalogViewMode(value: unknown): CatalogViewMode {
   return value === 'large' || value === 'compact' ? value : 'compact';
 }
 
+export function getWelcomeDiscountTier(rewards: RewardBenefit[]): {
+  title: string;
+  discountPercent: number;
+} {
+  const activeTiers = rewards
+    .filter((r) => r.type === 'tier' && r.active && r.discountPercent > 0)
+    .sort((a, b) => a.pointsRequired - b.pointsRequired);
+
+  if (activeTiers.length > 0) {
+    return {
+      title: activeTiers[0].title,
+      discountPercent: activeTiers[0].discountPercent,
+    };
+  }
+  return {
+    title: 'Nivel Esencial',
+    discountPercent: 5,
+  };
+}
+
+export function formatChileanWhatsAppDigits(rawPhone?: string | null): string {
+  const digits = (rawPhone ?? '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.length === 9 && digits.startsWith('9')) {
+    return `56${digits}`;
+  }
+  if (digits.length === 8) {
+    return `569${digits}`;
+  }
+  return digits;
+}
+
+export function buildRawWhatsAppChatUrl(phone: string, message: string): string {
+  const cleanDigits = formatChileanWhatsAppDigits(phone);
+  if (!cleanDigits) return '';
+  return `https://wa.me/${cleanDigits}?text=${encodeURIComponent(message)}`;
+}
+
+export function buildAbandonedBagReminderMessage(
+  bag: {
+    customerName: string;
+    hasAccount: boolean;
+    items: Array<{ title: string; variantName?: string; quantity: number }>;
+    totalClp: number;
+  },
+  storeName = 'FioStyle.cl',
+): string {
+  const greetingName = bag.customerName.trim() ? ` ${bag.customerName.trim()}` : '';
+  const itemsText = bag.items
+    .map((item) => {
+      const variant = item.variantName ? ` [${item.variantName}]` : '';
+      return `• ${item.quantity}x ${item.title}${variant}`;
+    })
+    .join('\n');
+
+  const lines = [
+    `Hola${greetingName}, te escribimos de ${storeName}.`,
+    'Vimos que dejaste estas prendas guardadas en tu bolsa de compras:',
+    '',
+    itemsText,
+    '',
+    `Total estimado: ${formatClp(bag.totalClp)}`,
+  ];
+
+  if (!bag.hasAccount) {
+    lines.push(
+      'Si creas tu cuenta en nuestra tienda antes de pedir, obtienes un descuento directo inmediato en tu bolsa.',
+    );
+  }
+
+  lines.push('¿Te ayudamos a coordinar tu pago y entrega cerca de tu estación de Metro?');
+  return lines.join('\n');
+}
+
+export function getRecordTimeMs(value: unknown): number {
+  if (!value) return 0;
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (value instanceof Date) return value.getTime();
+  if (typeof value === 'string') {
+    const parsed = Date.parse(value);
+    return Number.isNaN(parsed) ? 0 : parsed;
+  }
+  if (typeof value === 'object' && value !== null) {
+    const maybeTs = value as { toMillis?: () => number; seconds?: number };
+    if (typeof maybeTs.toMillis === 'function') return maybeTs.toMillis();
+    if (typeof maybeTs.seconds === 'number') return maybeTs.seconds * 1000;
+  }
+  return 0;
+}

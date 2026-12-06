@@ -150,6 +150,31 @@
       },
       "required": ["type", "category", "description", "amountClp", "dateIso", "referenceOrderId", "createdBy", "createdAt", "updatedAt"]
     },
+    "ShoppingBag": {
+      "title": "ShoppingBag",
+      "description": "Persisted customer or guest shopping bag session tracking open, contacted, emptied, and converted bags.",
+      "type": "object",
+      "properties": {
+        "sessionToken": { "type": "string", "minLength": 16, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "hasAccount": { "type": "boolean" },
+        "customerName": { "type": "string", "maxLength": 100 },
+        "customerPhone": { "type": "string", "maxLength": 30 },
+        "customerEmail": { "type": "string", "maxLength": 160 },
+        "items": { "type": "array", "description": "Up to 25 cart line items." },
+        "itemCount": { "type": "number" },
+        "subtotalClp": { "type": "number" },
+        "discountClp": { "type": "number" },
+        "totalClp": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["transferencia", "efectivo"] },
+        "metroStation": { "type": "string", "maxLength": 120 },
+        "convertedOrderNumber": { "type": "string", "maxLength": 32 },
+        "status": { "type": "string", "enum": ["abierta", "contactada", "concretada", "vacia"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sessionToken", "userId", "hasAccount", "customerName", "customerPhone", "customerEmail", "items", "itemCount", "subtotalClp", "discountClp", "totalClp", "paymentMethod", "metroStation", "convertedOrderNumber", "status", "createdAt", "updatedAt"]
+    },
     "AdminRecord": {
       "title": "AdminRecord",
       "description": "Authoritative database admin registry.",
@@ -187,7 +212,11 @@
     },
     "/orders/{orderId}": {
       "schema": { "$ref": "#/entities/Order" },
-      "description": "Customer orders isolated to order owner or admin."
+      "description": "Customer and guest orders isolated to order owner or admin."
+    },
+    "/shopping_bags/{bagId}": {
+      "schema": { "$ref": "#/entities/ShoppingBag" },
+      "description": "Persisted open and converted shopping bags readable only by owner or admin."
     },
     "/finances/{entryId}": {
       "schema": { "$ref": "#/entities/FinanceEntry" },

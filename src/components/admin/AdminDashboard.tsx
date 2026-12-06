@@ -5,6 +5,7 @@ import {
   Database,
   Edit3,
   Instagram,
+  MessageCircle,
   Minus,
   Plus,
   Trash2,
@@ -19,15 +20,20 @@ import type {
   ProductCost,
   ProductVariant,
   RewardBenefit,
+  ShoppingBagRecord,
+  ShoppingBagStatus,
   StoreConfig,
   StoreThemeId,
 } from '../../types/store';
 import { compressImageFileToDataUrl } from '../../utils/imageCapture';
 import {
+  buildAbandonedBagReminderMessage,
+  buildRawWhatsAppChatUrl,
   calculateFinancialSummary,
   formatClp,
   generateSafeId,
   getEffectiveProductStock,
+  getRecordTimeMs,
 } from '../../utils/storeLogic';
 import { SafeImage } from '../SafeImage';
 import { CameraProductForm } from './CameraProductForm';
@@ -48,6 +54,8 @@ interface AdminDashboardProps {
   products: Product[];
   productCosts: Record<string, ProductCost>;
   orders: Order[];
+  shoppingBags: ShoppingBagRecord[];
+  shoppingBagsPermissionDenied?: boolean;
   finances: FinanceEntry[];
   rewards: RewardBenefit[];
   instagramPosts: InstagramPost[];
@@ -77,6 +85,8 @@ interface AdminDashboardProps {
   onQuickStockChange: (productId: string, newStock: number) => Promise<void>;
   onDeleteProduct: (productId: string) => Promise<void>;
   onUpdateOrderStatus: (order: Order, status: OrderStatus) => Promise<void>;
+  onUpdateBagStatus: (bagId: string, status: ShoppingBagStatus) => Promise<void>;
+  onDeleteBag: (bagId: string) => Promise<void>;
   onAddFinance: (entry: {
     type: 'ingreso' | 'gasto';
     category: string;
@@ -98,6 +108,8 @@ export function AdminDashboard({
   products,
   productCosts,
   orders,
+  shoppingBags,
+  shoppingBagsPermissionDenied = false,
   finances,
   rewards,
   instagramPosts,
@@ -110,6 +122,8 @@ export function AdminDashboard({
   onQuickStockChange,
   onDeleteProduct,
   onUpdateOrderStatus,
+  onUpdateBagStatus,
+  onDeleteBag,
   onAddFinance,
   onDeleteFinance,
   onSaveStoreConfig,
@@ -119,6 +133,10 @@ export function AdminDashboard({
   onDeleteInstagramPost,
 }: AdminDashboardProps) {
   const [tab, setTab] = useState<AdminTab>('inventario');
+  const [ordersPanelTab, setOrdersPanelTab] = useState<'pedidos' | 'bolsas'>('pedidos');
+  const [orderStatusFilter, setOrderStatusFilter] = useState<'todos' | 'pendientes' | 'pagados'>(
+    'todos',
+  );
   const [showProductForm, setShowProductForm] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
@@ -158,6 +176,26 @@ export function AdminDashboard({
     () => calculateFinancialSummary(products, productCosts, orders, finances),
     [products, productCosts, orders, finances],
   );
+
+  const openBags = useMemo(
+    () =>
+      shoppingBags
+        .filter((bag) => bag.status === 'abierta' || bag.status === 'contactada')
+        .sort((a, b) => getRecordTimeMs(b.updatedAt) - getRecordTimeMs(a.updatedAt)),
+    [shoppingBags],
+  );
+
+  const filteredOrders = useMemo(() => {
+    if (orderStatusFilter === 'pendientes') {
+      return orders.filter((order) => order.status === 'pendiente');
+    }
+    if (orderStatusFilter === 'pagados') {
+      return orders.filter(
+        (order) => order.status === 'confirmado' || order.status === 'entregado',
+      );
+    }
+    return orders;
+  }, [orders, orderStatusFilter]);
 
   const notify = (msg: string) => {
     setStatusNotice(msg);
@@ -314,7 +352,7 @@ export function AdminDashboard({
       )}
 
       {/* Top KPI Summary Row */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-6 gap-4">
         <div className="bg-card border border-line p-4">
           <p className="text-xs text-muted">Ingresos confirmados</p>
           <p className="font-mono text-xl font-medium text-ink mt-1 tabular-nums">
@@ -343,6 +381,23 @@ export function AdminDashboard({
             {summary.pendingOrdersCount}
           </p>
         </div>
+        <button
+          type="button"
+          onClick={() => {
+            setTab('finanzas');
+            setOrdersPanelTab('bolsas');
+          }}
+          className="bg-card border border-line p-4 text-left hover:border-primary transition-colors cursor-pointer"
+        >
+          <p className="text-xs text-muted">Bolsas sin concretar</p>
+          <p
+            className={`font-mono text-xl font-medium mt-1 tabular-nums ${
+              openBags.length > 0 ? 'text-accent-ink' : 'text-ink'
+            }`}
+          >
+            {openBags.length}
+          </p>
+        </button>
         <div className="bg-card border border-line p-4">
           <p className="text-xs text-muted">Alertas stock bajo</p>
           <p
@@ -584,62 +639,306 @@ export function AdminDashboard({
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-            {/* Orders List */}
+            {/* Orders & Unconverted Shopping Bags */}
             <div className="lg:col-span-7 bg-card border border-line p-6 space-y-4">
-              <h3 className="font-serif text-2xl font-medium text-ink">
-                Pedidos recibidos ({orders.length})
-              </h3>
-              {orders.length === 0 ? (
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line-soft pb-3">
+                <div>
+                  <h3 className="font-serif text-2xl font-medium text-ink">
+                    {ordersPanelTab === 'pedidos'
+                      ? `Pedidos recibidos (${orders.length})`
+                      : `Bolsas sin concretar (${openBags.length})`}
+                  </h3>
+                  <p className="text-xs text-muted mt-0.5">
+                    {ordersPanelTab === 'pedidos'
+                      ? 'Incluye pedidos de clientas con cuenta y pedidos como invitada.'
+                      : 'Clientas que armaron su bolsa y aún no confirman la compra.'}
+                  </p>
+                </div>
+
+                <div
+                  role="tablist"
+                  aria-label="Tipo de registro de compra"
+                  className="inline-flex p-1 bg-surface border border-line"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={ordersPanelTab === 'pedidos'}
+                    onClick={() => setOrdersPanelTab('pedidos')}
+                    className={`px-3 py-1.5 text-xs font-medium cursor-pointer transition-colors ${
+                      ordersPanelTab === 'pedidos'
+                        ? 'bg-card text-ink shadow-xs'
+                        : 'text-muted hover:text-ink'
+                    }`}
+                  >
+                    Pedidos ({orders.length})
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={ordersPanelTab === 'bolsas'}
+                    onClick={() => setOrdersPanelTab('bolsas')}
+                    className={`px-3 py-1.5 text-xs font-medium cursor-pointer transition-colors ${
+                      ordersPanelTab === 'bolsas'
+                        ? 'bg-card text-ink shadow-xs'
+                        : 'text-muted hover:text-ink'
+                    }`}
+                  >
+                    Bolsas sin concretar ({openBags.length})
+                  </button>
+                </div>
+              </div>
+
+              {ordersPanelTab === 'pedidos' ? (
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {(
+                      [
+                        ['todos', `Todos (${orders.length})`],
+                        [
+                          'pendientes',
+                          `Solicitados / Pendientes (${orders.filter((o) => o.status === 'pendiente').length})`,
+                        ],
+                        [
+                          'pagados',
+                          `Pagados / Entregados (${orders.filter((o) => o.status === 'confirmado' || o.status === 'entregado').length})`,
+                        ],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setOrderStatusFilter(key)}
+                        className={`px-2.5 py-1 text-[11px] font-medium border cursor-pointer transition-colors ${
+                          orderStatusFilter === key
+                            ? 'bg-primary text-on-primary border-primary'
+                            : 'bg-canvas text-muted border-line hover:text-ink'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {filteredOrders.length === 0 ? (
+                    <p className="text-xs text-muted py-6">
+                      Todos los pedidos (con cuenta creada o como invitada) aparecerán aquí en
+                      tiempo real para confirmar pago, descontar stock y acreditar puntos.
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-line-soft">
+                      {filteredOrders.map((order) => {
+                        const hasAccount = order.userId !== 'guest';
+                        return (
+                          <div key={order.id} className="py-4 space-y-2">
+                            <div className="flex items-start justify-between gap-3">
+                              <div className="space-y-1 min-w-0">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <p className="font-mono text-sm font-semibold text-ink">
+                                    #{order.orderNumber} · {order.customerName}
+                                  </p>
+                                  <span
+                                    className={`px-2 py-0.5 text-[11px] font-medium border ${
+                                      hasAccount
+                                        ? 'bg-accent-soft text-accent-ink border-line-accent'
+                                        : 'bg-surface text-muted border-line'
+                                    }`}
+                                  >
+                                    {hasAccount ? 'Con cuenta' : 'Invitada'}
+                                  </span>
+                                </div>
+
+                                <p className="text-xs text-muted">
+                                  {order.customerPhone}
+                                  {order.customerEmail ? ` · ${order.customerEmail}` : ''}
+                                </p>
+
+                                <p className="text-xs text-ink-secondary">
+                                  {order.paymentMethod === 'efectivo'
+                                    ? 'Efectivo'
+                                    : 'Transferencia bancaria'}
+                                  {order.metroStation ? ` · ${order.metroStation}` : ''}
+                                  {order.deliveryDate
+                                    ? ` (${order.deliveryDate}${order.deliveryTime ? ` ${order.deliveryTime}` : ''})`
+                                    : ''}
+                                </p>
+
+                                <p className="text-xs text-muted">
+                                  {order.items
+                                    .map(
+                                      (item) =>
+                                        `${item.quantity}x ${item.title}${item.variantName ? ` (${item.variantName})` : ''}`,
+                                    )
+                                    .join(', ')}
+                                </p>
+
+                                {order.discountClp > 0 && (
+                                  <p className="text-xs text-success font-mono">
+                                    Descuento aplicado: -{formatClp(order.discountClp)}
+                                  </p>
+                                )}
+
+                                {order.paymentMethod === 'efectivo' && (
+                                  <p className="text-xs text-accent-ink font-mono">
+                                    {order.exactPayment
+                                      ? 'Pago exacto'
+                                      : `Paga con ${formatClp(order.cashBillAmountClp)} · Vuelto ${formatClp(order.changeDueClp)}`}
+                                  </p>
+                                )}
+                              </div>
+
+                              <div className="text-right space-y-1.5 shrink-0">
+                                <p className="font-mono text-sm font-medium tabular-nums text-ink">
+                                  {formatClp(order.totalClp)}
+                                </p>
+                                <select
+                                  aria-label={`Cambiar estado del pedido ${order.orderNumber}`}
+                                  value={order.status}
+                                  onChange={(e) => {
+                                    void onUpdateOrderStatus(order, e.target.value as OrderStatus);
+                                    notify(
+                                      `Pedido #${order.orderNumber} actualizado a ${e.target.value}.`,
+                                    );
+                                  }}
+                                  className="text-xs border border-input px-2 py-1 bg-card text-ink"
+                                >
+                                  <option value="pendiente">Pendiente</option>
+                                  <option value="confirmado">Confirmado (descuenta stock)</option>
+                                  <option value="entregado">Entregado</option>
+                                  <option value="cancelado">Cancelado</option>
+                                </select>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              ) : shoppingBagsPermissionDenied ? (
+                <div className="p-4 bg-surface border border-line text-xs text-ink-secondary space-y-1.5">
+                  <p className="font-semibold text-ink">
+                    Falta publicar las reglas actualizadas de Firestore en tu proyecto
+                  </p>
+                  <p>
+                    Para consultar las bolsas sin concretar y recibir pedidos de clientas sin cuenta,
+                    actualiza las reglas de seguridad de Firestore en la consola de Firebase de este
+                    proyecto con el archivo <span className="font-mono">firestore.rules</span> del
+                    repositorio.
+                  </p>
+                </div>
+              ) : openBags.length === 0 ? (
                 <p className="text-xs text-muted py-6">
-                  Los pedidos realizados por clientas con cuenta Google aparecerán aquí en tiempo
-                  real para confirmar pago, descontar stock y acreditar puntos.
+                  No hay bolsas pendientes por concretar en este momento. Cuando una clienta agregue
+                  prendas y no finalice el pedido, aparecerá aquí para hacer seguimiento por
+                  WhatsApp.
                 </p>
               ) : (
                 <div className="divide-y divide-line-soft">
-                  {orders.map((order) => (
-                    <div key={order.id} className="py-4 space-y-2">
-                      <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <p className="font-mono text-sm font-semibold text-ink">
-                            #{order.orderNumber} · {order.customerName}
-                          </p>
-                          <p className="text-xs text-muted">
-                            {order.customerPhone} ·{' '}
-                            {order.paymentMethod === 'efectivo'
-                              ? `Efectivo · ${order.metroStation} (${order.deliveryDate} ${order.deliveryTime})`
-                              : 'Transferencia bancaria'}
-                          </p>
-                          {order.paymentMethod === 'efectivo' && (
-                            <p className="text-xs text-accent-ink font-mono mt-0.5">
-                              {order.exactPayment
-                                ? 'Pago exacto'
-                                : `Paga con ${formatClp(order.cashBillAmountClp)} · Vuelto ${formatClp(order.changeDueClp)}`}
+                  {openBags.map((bag) => {
+                    const waUrl = bag.customerPhone.trim()
+                      ? buildRawWhatsAppChatUrl(
+                          bag.customerPhone,
+                          buildAbandonedBagReminderMessage(bag, storeConfig.storeName),
+                        )
+                      : '';
+                    return (
+                      <div key={bag.id} className="py-4 space-y-3">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="space-y-1 min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <p className="text-sm font-semibold text-ink">
+                                {bag.customerName.trim() || 'Visitante sin identificar'}
+                              </p>
+                              <span
+                                className={`px-2 py-0.5 text-[11px] font-medium border ${
+                                  bag.hasAccount
+                                    ? 'bg-accent-soft text-accent-ink border-line-accent'
+                                    : 'bg-surface text-muted border-line'
+                                }`}
+                              >
+                                {bag.hasAccount ? 'Con cuenta' : 'Sin cuenta'}
+                              </span>
+                              <span
+                                className={`px-2 py-0.5 text-[11px] font-medium border ${
+                                  bag.status === 'contactada'
+                                    ? 'bg-surface text-success border-line'
+                                    : 'bg-canvas text-warning border-line'
+                                }`}
+                              >
+                                {bag.status === 'contactada' ? 'Contactada' : 'Abierta'}
+                              </span>
+                            </div>
+
+                            {bag.customerPhone.trim() || bag.customerEmail.trim() ? (
+                              <p className="text-xs text-muted">
+                                {[bag.customerPhone, bag.customerEmail].filter(Boolean).join(' · ')}
+                                {bag.metroStation ? ` · ${bag.metroStation}` : ''}
+                              </p>
+                            ) : (
+                              <p className="text-xs text-subtle">
+                                Aún no completa nombre ni teléfono en el checkout
+                              </p>
+                            )}
+
+                            <p className="text-xs text-ink-secondary">
+                              {bag.items
+                                .map(
+                                  (item) =>
+                                    `${item.quantity}x ${item.title}${item.variantName ? ` (${item.variantName})` : ''}`,
+                                )
+                                .join(', ')}
                             </p>
-                          )}
+                          </div>
+
+                          <div className="text-right shrink-0">
+                            <p className="font-mono text-sm font-medium tabular-nums text-ink">
+                              {formatClp(bag.totalClp)}
+                            </p>
+                            <p className="text-[11px] text-muted">{bag.itemCount} prendas</p>
+                          </div>
                         </div>
 
-                        <div className="text-right space-y-1.5">
-                          <p className="font-mono text-sm font-medium tabular-nums text-ink">
-                            {formatClp(order.totalClp)}
-                          </p>
-                          <select
-                            aria-label={`Cambiar estado del pedido ${order.orderNumber}`}
-                            value={order.status}
-                            onChange={(e) => {
-                              void onUpdateOrderStatus(order, e.target.value as OrderStatus);
-                              notify(`Pedido #${order.orderNumber} actualizado a ${e.target.value}.`);
+                        <div className="flex flex-wrap items-center gap-2">
+                          {waUrl && (
+                            <a
+                              href={waUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-primary text-on-primary text-xs font-medium hover:bg-primary-hover transition-colors"
+                            >
+                              <MessageCircle className="w-3.5 h-3.5" />
+                              <span>Enviar WhatsApp</span>
+                            </a>
+                          )}
+
+                          {bag.status !== 'contactada' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void onUpdateBagStatus(bag.id, 'contactada');
+                                notify('Bolsa marcada como contactada.');
+                              }}
+                              className="px-3 py-1.5 border border-line text-xs font-medium text-ink hover:border-primary transition-colors cursor-pointer"
+                            >
+                              Marcar contactada
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void onDeleteBag(bag.id);
+                              notify('Registro de bolsa eliminado.');
                             }}
-                            className="text-xs border border-input px-2 py-1 bg-card text-ink"
+                            className="px-3 py-1.5 border border-line text-xs text-error hover:bg-surface transition-colors cursor-pointer"
                           >
-                            <option value="pendiente">Pendiente</option>
-                            <option value="confirmado">Confirmado (descuenta stock)</option>
-                            <option value="entregado">Entregado</option>
-                            <option value="cancelado">Cancelado</option>
-                          </select>
+                            Eliminar
+                          </button>
                         </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>

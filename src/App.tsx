@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { MotionConfig } from 'motion/react';
 import { AuthAccountModal } from './components/AuthAccountModal';
@@ -31,6 +31,7 @@ import {
   deleteInstagramPost,
   deleteProductAndCost,
   deleteRewardBenefit,
+  deleteShoppingBagAsAdmin,
   fetchUserProfile,
   saveInstagramPost,
   saveProductWithCost,
@@ -43,20 +44,25 @@ import {
   subscribeProductCosts,
   subscribePublicProducts,
   subscribeRewards,
+  subscribeShoppingBags,
   subscribeStoreConfig,
   updateCustomerProfile,
   updateOrderStatusAsAdmin,
   updateProductQuickStock,
+  updateShoppingBagStatusAsAdmin,
+  upsertShoppingBagSession,
 } from './services/storeService';
 import type {
   CartItem,
   FinanceEntry,
   InstagramPost,
   Order,
+  PaymentMethod,
   Product,
   ProductCost,
   ProductVariant,
   RewardBenefit,
+  ShoppingBagRecord,
   StoreConfig,
   StoreThemeId,
   UserProfile,
@@ -69,11 +75,83 @@ import {
   type ColorMode,
 } from './data/themes';
 import {
+  calculateCartTotals,
+  generateSafeId,
   getCartItemKey,
   getCustomerTier,
+  getWelcomeDiscountTier,
   resolveEffectiveWhatsAppNumber,
   resolveSelectedVariant,
 } from './utils/storeLogic';
+
+interface BagSessionMeta {
+  bagId: string;
+  sessionToken: string;
+  syncedInCloud: boolean;
+}
+
+interface CheckoutBagDraft {
+  customerName: string;
+  customerPhone: string;
+  customerEmail: string;
+  paymentMethod: PaymentMethod;
+  metroStation: string;
+}
+
+function createFreshBagSession(): BagSessionMeta {
+  const randomSuffix = Math.random().toString(36).slice(2, 12);
+  return {
+    bagId: generateSafeId('bag'),
+    sessionToken: `tok_${Date.now().toString(36)}_${randomSuffix}_fiostyle`,
+    syncedInCloud: false,
+  };
+}
+
+function loadStoredBagSession(): BagSessionMeta {
+  if (typeof window === 'undefined') return createFreshBagSession();
+  try {
+    const raw = window.localStorage.getItem('fiostyle_bag_session');
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<BagSessionMeta>;
+      if (
+        typeof parsed.bagId === 'string' &&
+        /^[a-zA-Z0-9_-]{4,128}$/.test(parsed.bagId) &&
+        typeof parsed.sessionToken === 'string' &&
+        /^[a-zA-Z0-9_-]{16,64}$/.test(parsed.sessionToken)
+      ) {
+        return {
+          bagId: parsed.bagId,
+          sessionToken: parsed.sessionToken,
+          syncedInCloud: Boolean(parsed.syncedInCloud),
+        };
+      }
+    }
+  } catch {
+    // Ignore storage error
+  }
+  return createFreshBagSession();
+}
+
+function loadStoredCartItems(): CartItem[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem('fiostyle_cart_items');
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is CartItem =>
+        Boolean(item) &&
+        typeof item.productId === 'string' &&
+        typeof item.title === 'string' &&
+        typeof item.priceClp === 'number' &&
+        typeof item.quantity === 'number' &&
+        item.quantity > 0,
+    );
+  } catch {
+    return [];
+  }
+}
 
 function StoreApp() {
   // Auth state
@@ -91,6 +169,8 @@ function StoreApp() {
   const [cloudRewards, setCloudRewards] = useState<RewardBenefit[]>([]);
   const [cloudInstagram, setCloudInstagram] = useState<InstagramPost[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
+  const [shoppingBags, setShoppingBags] = useState<ShoppingBagRecord[]>([]);
+  const [shoppingBagsPermissionDenied, setShoppingBagsPermissionDenied] = useState(false);
   const [cloudFinances, setCloudFinances] = useState<FinanceEntry[]>([]);
 
   // Navigation & Overlays
@@ -98,7 +178,17 @@ function StoreApp() {
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
-  const [cartItems, setCartItems] = useState<CartItem[]>([]);
+  const [reopenCartAfterAuth, setReopenCartAfterAuth] = useState(false);
+  const [cartItems, setCartItems] = useState<CartItem[]>(loadStoredCartItems);
+  const [bagSession, setBagSession] = useState<BagSessionMeta>(loadStoredBagSession);
+  const [checkoutDraft, setCheckoutDraft] = useState<CheckoutBagDraft>({
+    customerName: '',
+    customerPhone: '',
+    customerEmail: '',
+    paymentMethod: 'transferencia',
+    metroStation: '',
+  });
+  const lastSyncedBagSigRef = useRef<string>('');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [optimisticTheme, setOptimisticTheme] = useState<StoreThemeId | null>(null);
   const [cachedTheme] = useState<StoreThemeId | null>(() => {
@@ -262,10 +352,12 @@ function StoreApp() {
     };
   }, [authReady, isAdmin]);
 
-  // 3. Authenticated scoped listeners (orders for owner/admin; costs & finances for admin only)
+  // 3. Authenticated scoped listeners (orders for owner/admin; costs, bags & finances for admin only)
   useEffect(() => {
     if (!authReady || !firebaseUser?.uid) {
       setOrders([]);
+      setShoppingBags([]);
+      setShoppingBagsPermissionDenied(false);
       setCloudProductCosts({});
       setCloudFinances([]);
       return;
@@ -274,16 +366,22 @@ function StoreApp() {
     const unsubOrders = subscribeOrders(firebaseUser.uid, isAdmin, setOrders);
     let unsubCosts: (() => void) | undefined;
     let unsubFin: (() => void) | undefined;
+    let unsubBags: (() => void) | undefined;
 
     if (isAdmin) {
       unsubCosts = subscribeProductCosts(setCloudProductCosts);
       unsubFin = subscribeFinances(setCloudFinances);
+      unsubBags = subscribeShoppingBags(setShoppingBags, setShoppingBagsPermissionDenied);
+    } else {
+      setShoppingBags([]);
+      setShoppingBagsPermissionDenied(false);
     }
 
     return () => {
       unsubOrders();
       unsubCosts?.();
       unsubFin?.();
+      unsubBags?.();
     };
   }, [authReady, firebaseUser?.uid, isAdmin]);
 
@@ -292,10 +390,164 @@ function StoreApp() {
     [userProfile?.points, rewards],
   );
 
+  const welcomeTier = useMemo(() => getWelcomeDiscountTier(rewards), [rewards]);
+
   const cartCount = useMemo(
     () => cartItems.reduce((sum, item) => sum + item.quantity, 0),
     [cartItems],
   );
+
+  // Persist local cart items & bag session metadata
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('fiostyle_cart_items', JSON.stringify(cartItems));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [cartItems]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('fiostyle_bag_session', JSON.stringify(bagSession));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [bagSession]);
+
+  // Reopen bag automatically with discount applied once customer signs in/registers from the bag
+  useEffect(() => {
+    if (reopenCartAfterAuth && firebaseUser && !needsRegistration && userProfile) {
+      setReopenCartAfterAuth(false);
+      setAccountOpen(false);
+      setCartOpen(true);
+      const disc = customerTier?.discountPercent ?? welcomeTier.discountPercent;
+      setToastMessage(
+        disc > 0
+          ? `¡Perfil listo! Tu ${disc}% de descuento directo ya está aplicado en tu bolsa.`
+          : '¡Perfil listo! Tus datos ya están cargados en tu bolsa.',
+      );
+      setTimeout(() => setToastMessage(null), 3200);
+    }
+  }, [
+    reopenCartAfterAuth,
+    firebaseUser,
+    needsRegistration,
+    userProfile,
+    customerTier?.discountPercent,
+    welcomeTier.discountPercent,
+  ]);
+
+  // Debounced Firestore sync for open/abandoned bags (both guests & signed-in customers)
+  useEffect(() => {
+    if (!authReady) return;
+    if (cartItems.length === 0 && !bagSession.syncedInCloud) return;
+
+    const discountPct = userProfile && customerTier ? customerTier.discountPercent : 0;
+    const totals = calculateCartTotals(cartItems, discountPct, 0);
+    const effectiveUserId = firebaseUser?.uid || 'guest';
+    const hasAccount = Boolean(userProfile);
+    const effectiveName = (
+      checkoutDraft.customerName ||
+      userProfile?.displayName ||
+      firebaseUser?.displayName ||
+      ''
+    ).trim();
+    const effectivePhone = (checkoutDraft.customerPhone || userProfile?.phone || '').trim();
+    const effectiveEmail = (
+      checkoutDraft.customerEmail ||
+      userProfile?.email ||
+      firebaseUser?.email ||
+      ''
+    ).trim();
+    const effectiveMetro = (
+      checkoutDraft.metroStation ||
+      userProfile?.preferredMetroStation ||
+      ''
+    ).trim();
+
+    const payload: Omit<ShoppingBagRecord, 'id' | 'createdAt' | 'updatedAt'> = {
+      sessionToken: bagSession.sessionToken,
+      userId: effectiveUserId,
+      hasAccount,
+      customerName: effectiveName,
+      customerPhone: effectivePhone,
+      customerEmail: effectiveEmail,
+      items: cartItems.map((item) => ({
+        productId: item.productId,
+        ...(item.variantId ? { variantId: item.variantId } : {}),
+        ...(item.variantName ? { variantName: item.variantName } : {}),
+        title: item.title,
+        sku: item.sku,
+        priceClp: item.priceClp,
+        quantity: item.quantity,
+      })),
+      itemCount: totals.itemCount,
+      subtotalClp: totals.subtotalClp,
+      discountClp: totals.discountClp,
+      totalClp: totals.totalClp,
+      paymentMethod: checkoutDraft.paymentMethod,
+      metroStation: effectiveMetro,
+      convertedOrderNumber: '',
+      status: cartItems.length > 0 ? 'abierta' : 'vacia',
+    };
+
+    const sig = JSON.stringify({ bagId: bagSession.bagId, ...payload });
+    if (sig === lastSyncedBagSigRef.current) return;
+
+    const timer = window.setTimeout(() => {
+      void upsertShoppingBagSession(bagSession.bagId, bagSession.syncedInCloud, payload)
+        .then((res) => {
+          lastSyncedBagSigRef.current = sig;
+          if (cartItems.length === 0) {
+            const fresh = createFreshBagSession();
+            lastSyncedBagSigRef.current = '';
+            setBagSession(fresh);
+            return;
+          }
+          if (res.createdNewId) {
+            setBagSession((prev) => ({
+              ...prev,
+              bagId: res.createdNewId!,
+              syncedInCloud: true,
+            }));
+          } else if (!bagSession.syncedInCloud) {
+            setBagSession((prev) => ({ ...prev, syncedInCloud: true }));
+          }
+        })
+        .catch(() => {
+          // Non-blocking background sync for abandoned bags
+        });
+    }, 1200);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    authReady,
+    cartItems,
+    bagSession.bagId,
+    bagSession.sessionToken,
+    bagSession.syncedInCloud,
+    firebaseUser?.uid,
+    firebaseUser?.displayName,
+    firebaseUser?.email,
+    userProfile,
+    customerTier,
+    checkoutDraft,
+  ]);
+
+  const handleCheckoutDraftChange = useCallback((draft: CheckoutBagDraft) => {
+    setCheckoutDraft((prev) => {
+      if (
+        prev.customerName === draft.customerName &&
+        prev.customerPhone === draft.customerPhone &&
+        prev.customerEmail === draft.customerEmail &&
+        prev.paymentMethod === draft.paymentMethod &&
+        prev.metroStation === draft.metroStation
+      ) {
+        return prev;
+      }
+      return draft;
+    });
+  }, []);
 
   const handleAddToCart = (
     product: Product,
@@ -444,6 +696,8 @@ function StoreApp() {
             products={products}
             productCosts={productCosts}
             orders={orders}
+            shoppingBags={shoppingBags}
+            shoppingBagsPermissionDenied={shoppingBagsPermissionDenied}
             finances={finances}
             rewards={rewards}
             instagramPosts={instagramPosts}
@@ -468,6 +722,8 @@ function StoreApp() {
                 storeConfig.pointsPerThousandClp,
               )
             }
+            onUpdateBagStatus={(bagId, status) => updateShoppingBagStatusAsAdmin(bagId, status)}
+            onDeleteBag={(bagId) => deleteShoppingBagAsAdmin(bagId)}
             onAddFinance={(entry) => addFinanceEntry(firebaseUser.uid, entry)}
             onDeleteFinance={(entryId) => deleteFinanceEntry(entryId)}
             onSaveStoreConfig={(cfg) => saveStoreConfig(cfg)}
@@ -484,12 +740,10 @@ function StoreApp() {
             storeConfig={storeConfig}
             activeTheme={activeTheme}
             isAuthenticated={Boolean(firebaseUser)}
-            isAdmin={isAdmin}
             userProfile={userProfile}
             onSelectProduct={setSelectedProduct}
             onQuickAdd={(p, variant) => handleAddToCart(p, 1, variant)}
             onOpenAccount={() => setAccountOpen(true)}
-            onOpenAdmin={() => setActiveView('admin')}
           />
         )}
 
@@ -505,17 +759,43 @@ function StoreApp() {
           storeConfig={storeConfig}
           userProfile={userProfile}
           customerTier={customerTier}
+          welcomeTier={welcomeTier}
           isAuthenticated={Boolean(firebaseUser)}
+          needsRegistration={needsRegistration}
+          authUserId={firebaseUser?.uid || null}
           onClose={() => setCartOpen(false)}
           onUpdateQty={handleUpdateCartQty}
           onRemoveItem={(cartKey) =>
             setCartItems((prev) => prev.filter((i) => getCartItemKey(i) !== cartKey))
           }
           onClearCart={() => setCartItems([])}
+          onDraftChange={handleCheckoutDraftChange}
           onPersistOrder={async (payload) => {
             await createOrderRecord(payload);
+            if (bagSession.syncedInCloud) {
+              await upsertShoppingBagSession(bagSession.bagId, true, {
+                sessionToken: bagSession.sessionToken,
+                userId: payload.userId,
+                hasAccount: Boolean(userProfile),
+                customerName: payload.customerName,
+                customerPhone: payload.customerPhone,
+                customerEmail: payload.customerEmail,
+                items: payload.items,
+                itemCount: payload.items.reduce((sum, i) => sum + i.quantity, 0),
+                subtotalClp: payload.subtotalClp,
+                discountClp: payload.discountClp,
+                totalClp: payload.totalClp,
+                paymentMethod: payload.paymentMethod,
+                metroStation: payload.metroStation,
+                convertedOrderNumber: payload.orderNumber,
+                status: 'concretada',
+              }).catch(() => undefined);
+            }
+            lastSyncedBagSigRef.current = '';
+            setBagSession(createFreshBagSession());
           }}
           onPromptSignIn={() => {
+            setReopenCartAfterAuth(true);
             setCartOpen(false);
             setAccountOpen(true);
           }}
@@ -529,8 +809,12 @@ function StoreApp() {
           isAdmin={isAdmin}
           rewards={rewards}
           customerOrders={orders}
+          pendingBagDiscountPercent={cartItems.length > 0 ? welcomeTier.discountPercent : 0}
           authError={authError}
-          onClose={() => setAccountOpen(false)}
+          onClose={() => {
+            setReopenCartAfterAuth(false);
+            setAccountOpen(false);
+          }}
           onGoogleSignIn={handleGoogleSignIn}
           onSignOut={handleSignOut}
           onCompleteRegistration={handleCompleteRegistration}

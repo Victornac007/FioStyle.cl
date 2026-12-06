@@ -15,6 +15,7 @@ interface AuthAccountModalProps {
   isAdmin: boolean;
   rewards: RewardBenefit[];
   customerOrders: Order[];
+  pendingBagDiscountPercent?: number;
   authError: string | null;
   onClose: () => void;
   onGoogleSignIn: () => Promise<void>;
@@ -40,6 +41,7 @@ export function AuthAccountModal({
   isAdmin,
   rewards,
   customerOrders,
+  pendingBagDiscountPercent = 0,
   authError,
   onClose,
   onGoogleSignIn,
@@ -147,7 +149,7 @@ export function AuthAccountModal({
                   </h2>
                   <p className="text-xs text-muted mt-1">
                     {!firebaseUser &&
-                      'El acceso de administrador se asigna automáticamente según tu correo autorizado.'}
+                      'Ingresa con tu correo de Google para activar tus puntos y descuentos del Club FioStyle.'}
                     {firebaseUser &&
                       needsRegistration &&
                       'Registra tus datos de contacto para acumular 50 puntos de bienvenida y agilizar tus pedidos.'}
@@ -177,11 +179,14 @@ export function AuthAccountModal({
             {!firebaseUser && (
               <div className="space-y-6">
                 <div className="p-5 bg-canvas border border-line space-y-2 text-sm text-ink-secondary">
-                  <p className="font-medium text-ink">Beneficios al ingresar</p>
+                  <p className="font-medium text-ink">
+                    {pendingBagDiscountPercent > 0
+                      ? `Activa ${pendingBagDiscountPercent}% de descuento directo en tu bolsa`
+                      : 'Beneficios al crear tu perfil en Club FioStyle'}
+                  </p>
                   <p className="text-xs leading-relaxed">
-                    Si aún no tienes cuenta, te guiaremos para crear tu perfil en Club FioStyle en
-                    segundos con 50 puntos iniciales. Si tu correo corresponde a los encargados
-                    autorizados, entrarás directamente con permisos completos de gestión.
+                    Al crear tu perfil con Google recibes 50 puntos de bienvenida y un descuento
+                    directo automático en tu bolsa de compras antes de confirmar tu pedido.
                   </p>
                 </div>
 

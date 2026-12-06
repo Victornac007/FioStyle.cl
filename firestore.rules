@@ -219,6 +219,37 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidShoppingBag(data) {
+      return data.keys().hasAll([
+          'sessionToken', 'userId', 'hasAccount', 'customerName', 'customerPhone', 'customerEmail',
+          'items', 'itemCount', 'subtotalClp', 'discountClp', 'totalClp',
+          'paymentMethod', 'metroStation', 'convertedOrderNumber', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'sessionToken', 'userId', 'hasAccount', 'customerName', 'customerPhone', 'customerEmail',
+          'items', 'itemCount', 'subtotalClp', 'discountClp', 'totalClp',
+          'paymentMethod', 'metroStation', 'convertedOrderNumber', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.sessionToken is string && data.sessionToken.size() >= 16 && data.sessionToken.size() <= 64 && data.sessionToken.matches('^[a-zA-Z0-9_\\-]+$') &&
+        isValidId(data.userId) &&
+        data.hasAccount is bool &&
+        data.customerName is string && data.customerName.size() <= 100 &&
+        data.customerPhone is string && data.customerPhone.size() <= 30 &&
+        data.customerEmail is string && data.customerEmail.size() <= 160 &&
+        data.items is list && data.items.size() <= 25 &&
+        (data.items.size() == 0 || data.items[0] is map) &&
+        data.itemCount is number && data.itemCount >= 0 && data.itemCount <= 100 &&
+        data.subtotalClp is number && data.subtotalClp >= 0 && data.subtotalClp <= 100000000 &&
+        data.discountClp is number && data.discountClp >= 0 && data.discountClp <= 100000000 &&
+        data.totalClp is number && data.totalClp >= 0 && data.totalClp <= 100000000 &&
+        (data.paymentMethod == 'transferencia' || data.paymentMethod == 'efectivo') &&
+        data.metroStation is string && data.metroStation.size() <= 120 &&
+        data.convertedOrderNumber is string && data.convertedOrderNumber.size() <= 32 &&
+        (data.status == 'abierta' || data.status == 'contactada' || data.status == 'concretada' || data.status == 'vacia') &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     function isValidFinanceEntry(data) {
       return data.keys().hasAll([
           'type', 'category', 'description', 'amountClp',
@@ -396,7 +427,7 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // 7. Customer Orders (PII Protected + Terminal State Guard)
+    // 7. Customer & Guest Orders (PII Protected Reads + Guest Create + Terminal State Guard)
     match /orders/{orderId} {
       allow get: if isVerifiedUser() && isValidId(orderId) && (
         existing().userId == request.auth.uid || isAdmin()
@@ -404,13 +435,15 @@ service cloud.firestore {
       allow list: if isVerifiedUser() && (
         resource.data.userId == request.auth.uid || isAdmin()
       );
-      allow create: if isVerifiedUser() &&
-        isValidId(orderId) &&
+      allow create: if isValidId(orderId) &&
         isValidOrder(incoming()) &&
-        incoming().userId == request.auth.uid &&
         incoming().status == 'pendiente' &&
         incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time;
+        incoming().updatedAt == request.time &&
+        (
+          (isVerifiedUser() && incoming().userId == request.auth.uid) ||
+          (request.auth == null && incoming().userId == 'guest')
+        );
       allow update: if isVerifiedUser() &&
         isValidId(orderId) &&
         isValidOrder(incoming()) &&
@@ -430,7 +463,52 @@ service cloud.firestore {
       allow delete: if isVerifiedUser() && isValidId(orderId) && isAdmin();
     }
 
-    // 8. Financial Ledger (Admin Only)
+    // 8. Shopping Bags (Abandoned / Open vs Converted — PII Protected Reads, Session-Token Scoped Writes)
+    match /shopping_bags/{bagId} {
+      allow get: if isVerifiedUser() && isValidId(bagId) && (
+        existing().userId == request.auth.uid || isAdmin()
+      );
+      allow list: if isVerifiedUser() && (
+        resource.data.userId == request.auth.uid || isAdmin()
+      );
+      allow create: if isValidId(bagId) &&
+        isValidShoppingBag(incoming()) &&
+        incoming().status == 'abierta' &&
+        incoming().convertedOrderNumber == '' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          (isVerifiedUser() && incoming().userId == request.auth.uid) ||
+          (request.auth == null && incoming().userId == 'guest')
+        );
+      allow update: if isValidId(bagId) &&
+        isValidShoppingBag(incoming()) &&
+        incoming().sessionToken == existing().sessionToken &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (isAdmin() &&
+            incoming().userId == existing().userId &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+          ((existing().status == 'abierta' || existing().status == 'contactada') &&
+            (
+              (isVerifiedUser() &&
+                incoming().userId == request.auth.uid &&
+                (existing().userId == request.auth.uid || existing().userId == 'guest')) ||
+              (request.auth == null &&
+                existing().userId == 'guest' &&
+                incoming().userId == 'guest')
+            ) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'userId', 'hasAccount', 'customerName', 'customerPhone', 'customerEmail',
+              'items', 'itemCount', 'subtotalClp', 'discountClp', 'totalClp',
+              'paymentMethod', 'metroStation', 'convertedOrderNumber', 'status', 'updatedAt'
+            ]))
+        );
+      allow delete: if isVerifiedUser() && isValidId(bagId) && isAdmin();
+    }
+
+    // 9. Financial Ledger (Admin Only)
     match /finances/{entryId} {
       allow get: if isVerifiedUser() && isValidId(entryId) && isAdmin();
       allow list: if isVerifiedUser() && isAdmin();
@@ -454,7 +532,7 @@ service cloud.firestore {
       allow delete: if isVerifiedUser() && isValidId(entryId) && isAdmin();
     }
 
-    // 9. Admin Registry (Read own membership only, no client writes)
+    // 10. Admin Registry (Read own membership only, no client writes)
     match /admins/{adminUid} {
       allow get: if isVerifiedUser() && isValidId(adminUid) && (request.auth.uid == adminUid || isAdmin());
       allow list: if false;

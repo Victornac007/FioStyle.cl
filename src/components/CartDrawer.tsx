@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowLeft,
+  Award,
   CheckCircle2,
   Copy,
   ExternalLink,
@@ -17,6 +18,7 @@ import type {
   CartItem,
   CheckoutFormInput,
   Order,
+  PaymentMethod,
   RewardBenefit,
   StoreConfig,
   UserProfile,
@@ -39,11 +41,21 @@ interface CartDrawerProps {
   storeConfig: StoreConfig;
   userProfile: UserProfile | null;
   customerTier: RewardBenefit | null;
+  welcomeTier: { title: string; discountPercent: number };
   isAuthenticated: boolean;
+  needsRegistration: boolean;
+  authUserId: string | null;
   onClose: () => void;
   onUpdateQty: (cartKey: string, qty: number) => void;
   onRemoveItem: (cartKey: string) => void;
   onClearCart: () => void;
+  onDraftChange?: (draft: {
+    customerName: string;
+    customerPhone: string;
+    customerEmail: string;
+    paymentMethod: PaymentMethod;
+    metroStation: string;
+  }) => void;
   onPersistOrder: (orderPayload: Omit<Order, 'id' | 'createdAt' | 'updatedAt'>) => Promise<void>;
   onPromptSignIn: () => void;
 }
@@ -60,11 +72,15 @@ export function CartDrawer({
   storeConfig,
   userProfile,
   customerTier,
+  welcomeTier,
   isAuthenticated,
+  needsRegistration,
+  authUserId,
   onClose,
   onUpdateQty,
   onRemoveItem,
   onClearCart,
+  onDraftChange,
   onPersistOrder,
   onPromptSignIn,
 }: CartDrawerProps) {
@@ -110,10 +126,33 @@ export function CartDrawer({
     }
   }, [userProfile]);
 
-  const discountPercent = isAuthenticated && customerTier ? customerTier.discountPercent : 0;
+  useEffect(() => {
+    onDraftChange?.({
+      customerName: form.customerName,
+      customerPhone: form.customerPhone,
+      customerEmail: form.customerEmail,
+      paymentMethod: form.paymentMethod,
+      metroStation: form.metroStation,
+    });
+  }, [
+    onDraftChange,
+    form.customerName,
+    form.customerPhone,
+    form.customerEmail,
+    form.paymentMethod,
+    form.metroStation,
+  ]);
+
+  const showCreateAccountInvite = !isAuthenticated || needsRegistration;
+  const discountPercent =
+    isAuthenticated && userProfile && customerTier ? customerTier.discountPercent : 0;
   const totals = useMemo(
     () => calculateCartTotals(items, discountPercent, 0),
     [items, discountPercent],
+  );
+  const welcomeDiscountPreview = useMemo(
+    () => calculateCartTotals(items, welcomeTier.discountPercent, 0),
+    [items, welcomeTier.discountPercent],
   );
 
   const liveChange = useMemo(
@@ -143,7 +182,7 @@ export function CartDrawer({
     const orderNumber = generateOrderNumber();
     const orderPayload: Omit<Order, 'id' | 'createdAt' | 'updatedAt'> = {
       orderNumber,
-      userId: userProfile?.uid || 'guest',
+      userId: authUserId || 'guest',
       customerName: form.customerName.trim(),
       customerPhone: form.customerPhone.trim(),
       customerEmail: form.customerEmail.trim(),
@@ -172,9 +211,7 @@ export function CartDrawer({
     };
 
     try {
-      if (isAuthenticated && userProfile?.uid) {
-        await onPersistOrder(orderPayload);
-      }
+      await onPersistOrder(orderPayload);
 
       const whatsappMessage = buildWhatsAppOrderMessage(orderPayload, storeConfig);
       const whatsappUrl = buildWhatsAppUrl(storeConfig.whatsappNumber, whatsappMessage);
@@ -300,18 +337,32 @@ export function CartDrawer({
                     </div>
                   ) : (
                     <div className="space-y-5">
-                      {!isAuthenticated && (
-                        <div className="p-4 bg-canvas border border-line flex items-center justify-between gap-4">
-                          <div className="text-xs text-ink-secondary leading-relaxed">
-                            <span className="font-semibold text-ink">Club FioStyle:</span> Inicia
-                            sesión con Google para sumar puntos y aplicar tu descuento de socia.
+                      {showCreateAccountInvite && (
+                        <div
+                          data-testid="bag-account-discount-invite"
+                          className="p-4 bg-accent-soft border border-line-accent space-y-3"
+                        >
+                          <div className="flex items-start gap-2.5">
+                            <Award className="w-4 h-4 text-accent-ink shrink-0 mt-0.5" />
+                            <div className="space-y-1">
+                              <p className="text-xs font-semibold text-ink">
+                                ¡Obtén {welcomeTier.discountPercent}% de descuento directo en tu bolsa!
+                              </p>
+                              <p className="text-xs text-ink-secondary leading-relaxed">
+                                {needsRegistration
+                                  ? `Completa tu perfil ahora y ahorra ${formatClp(welcomeDiscountPreview.discountClp)} directo antes de pedir.`
+                                  : `Crea tu perfil en segundos con Google, recibe 50 puntos y ahorra ${formatClp(welcomeDiscountPreview.discountClp)} ahora mismo antes de pedir.`}
+                              </p>
+                            </div>
                           </div>
                           <button
                             type="button"
                             onClick={onPromptSignIn}
-                            className="px-3 py-1.5 bg-card border border-primary text-xs font-medium text-primary whitespace-nowrap shrink-0 hover:bg-primary hover:text-on-primary transition-colors cursor-pointer"
+                            className="w-full py-2 px-3 bg-card border border-primary text-xs font-semibold text-primary hover:bg-primary hover:text-on-primary transition-colors cursor-pointer"
                           >
-                            Ingresar
+                            {needsRegistration
+                              ? `Completar perfil y aplicar ${welcomeTier.discountPercent}% dto.`
+                              : `Crear cuenta y aplicar ${welcomeTier.discountPercent}% dto.`}
                           </button>
                         </div>
                       )}
@@ -395,6 +446,27 @@ export function CartDrawer({
 
               {step === 'checkout' && (
                 <form id="whatsapp-checkout-form" onSubmit={handleConfirmCheckout} className="space-y-5">
+                  {showCreateAccountInvite && (
+                    <div
+                      data-testid="checkout-account-discount-invite"
+                      className="p-3.5 bg-accent-soft border border-line-accent flex items-center justify-between gap-3"
+                    >
+                      <div className="text-xs text-ink-secondary leading-relaxed">
+                        <span className="font-semibold text-ink">
+                          ¿Aún sin perfil? Ahorra {formatClp(welcomeDiscountPreview.discountClp)} ({welcomeTier.discountPercent}% dto.)
+                        </span>{' '}
+                        creando tu cuenta antes de enviar este pedido.
+                      </div>
+                      <button
+                        type="button"
+                        onClick={onPromptSignIn}
+                        className="px-3 py-1.5 bg-card border border-primary text-xs font-semibold text-primary whitespace-nowrap shrink-0 hover:bg-primary hover:text-on-primary transition-colors cursor-pointer"
+                      >
+                        Crear cuenta
+                      </button>
+                    </div>
+                  )}
+
                   {formErrors.cart && (
                     <p className="text-xs text-error bg-error/10 border border-error/30 p-3">
                       {formErrors.cart}
@@ -807,15 +879,22 @@ export function CartDrawer({
                     </p>
                   </div>
                 ) : (
-                  <button
-                    type="submit"
-                    form="whatsapp-checkout-form"
-                    disabled={submitting}
-                    className="w-full py-3.5 px-5 bg-primary text-on-primary text-sm font-medium flex items-center justify-center gap-2 hover:bg-primary-hover disabled:opacity-60 transition-colors cursor-pointer"
-                  >
-                    <MessageCircle className="w-4 h-4" />
-                    <span>{submitting ? 'Abriendo WhatsApp...' : 'Confirmar y enviar por WhatsApp'}</span>
-                  </button>
+                  <div className="space-y-2">
+                    {(formErrors.cart || Object.keys(formErrors).length > 0) && (
+                      <p role="alert" className="text-xs text-error text-center">
+                        {formErrors.cart || 'Revisa los campos marcados arriba para continuar.'}
+                      </p>
+                    )}
+                    <button
+                      type="submit"
+                      form="whatsapp-checkout-form"
+                      disabled={submitting}
+                      className="w-full py-3.5 px-5 bg-primary text-on-primary text-sm font-medium flex items-center justify-center gap-2 hover:bg-primary-hover disabled:opacity-60 transition-colors cursor-pointer"
+                    >
+                      <MessageCircle className="w-4 h-4" />
+                      <span>{submitting ? 'Abriendo WhatsApp...' : 'Confirmar y enviar por WhatsApp'}</span>
+                    </button>
+                  </div>
                 )}
               </div>
             )}

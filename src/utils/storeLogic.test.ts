@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildAbandonedBagReminderMessage,
   buildHeroShowcaseSlides,
   buildQuickCartWhatsAppMessage,
+  buildRawWhatsAppChatUrl,
   buildWhatsAppOrderMessage,
   buildWhatsAppUrl,
   calculateCartTotals,
@@ -10,6 +12,7 @@ import {
   calculateFinancialSummary,
   calculatePointsEarned,
   deductProductStockForOrderItem,
+  formatChileanWhatsAppDigits,
   formatClp,
   formatWhatsAppDisplayNumber,
   getCartItemKey,
@@ -17,6 +20,8 @@ import {
   getEffectiveProductPriceRange,
   getEffectiveProductStock,
   getHeroSlotPair,
+  getRecordTimeMs,
+  getWelcomeDiscountTier,
   isVerifiedAdminEmail,
   OFFICIAL_WHATSAPP_NUMBER,
   resolveCatalogViewMode,
@@ -433,4 +438,53 @@ test('WhatsApp helpers normalize legacy placeholder to +56 9 5039 2469 and forma
   const url = buildWhatsAppUrl('+56 9 5039 2469', msg);
   assert.ok(url.startsWith('https://wa.me/56950392469?text='));
 });
+
+test('welcome tier, Chilean phone normalization, abandoned bag reminder, and timestamp helpers work accurately', () => {
+  const welcome = getWelcomeDiscountTier(SEED_REWARDS);
+  assert.equal(welcome.title, 'Nivel Esencial');
+  assert.equal(welcome.discountPercent, 5);
+  assert.deepEqual(getWelcomeDiscountTier([]), { title: 'Nivel Esencial', discountPercent: 5 });
+
+  assert.equal(formatChileanWhatsAppDigits('912345678'), '56912345678');
+  assert.equal(formatChileanWhatsAppDigits('12345678'), '56912345678');
+  assert.equal(formatChileanWhatsAppDigits('+56 9 8765 4321'), '56987654321');
+  assert.equal(formatChileanWhatsAppDigits(''), '');
+
+  const guestMsg = buildAbandonedBagReminderMessage(
+    {
+      customerName: 'Valentina',
+      hasAccount: false,
+      items: [{ title: 'Top Asimétrico Drapeado', variantName: 'Negro · S/M', quantity: 1 }],
+      totalClp: 18990,
+    },
+    'FioStyle.cl',
+  );
+  assert.ok(guestMsg.includes('Hola Valentina'));
+  assert.ok(guestMsg.includes('Top Asimétrico Drapeado [Negro · S/M]'));
+  assert.ok(guestMsg.includes('$18.990'));
+  assert.ok(guestMsg.includes('creando') || guestMsg.includes('creas tu cuenta'));
+
+  const memberMsg = buildAbandonedBagReminderMessage(
+    {
+      customerName: 'Sofía',
+      hasAccount: true,
+      items: [{ title: 'Body Rib', quantity: 2 }],
+      totalClp: 35980,
+    },
+    'FioStyle.cl',
+  );
+  assert.ok(memberMsg.includes('Hola Sofía'));
+  assert.equal(memberMsg.includes('creas tu cuenta'), false);
+
+  const rawUrl = buildRawWhatsAppChatUrl('912345678', guestMsg);
+  assert.ok(rawUrl.startsWith('https://wa.me/56912345678?text='));
+  assert.equal(buildRawWhatsAppChatUrl('', guestMsg), '');
+
+  assert.equal(getRecordTimeMs(null), 0);
+  assert.equal(getRecordTimeMs(1700000000000), 1700000000000);
+  assert.equal(getRecordTimeMs({ seconds: 1700000000 }), 1700000000000);
+  assert.equal(getRecordTimeMs({ toMillis: () => 1700000001234 }), 1700000001234);
+  assert.equal(getRecordTimeMs('2026-12-06T12:00:00.000Z'), Date.parse('2026-12-06T12:00:00.000Z'));
+});
+
 
