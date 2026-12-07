@@ -26,6 +26,12 @@ export const DEFAULT_STORE_CONFIG: StoreConfig = {
   storeName: 'FioStyle.cl',
   instagramHandle: '@fiostyle.cl',
   whatsappNumber: '56950392469',
+  whatsappPrimaryLabel: 'Contacto 1',
+  whatsappSecondaryNumber: '56921932384',
+  whatsappSecondaryLabel: 'Contacto 2',
+  whatsappRoutingMode: 'manual_primary',
+  whatsappScheduleSecondaryStart: '14:00',
+  whatsappScheduleSecondaryEnd: '21:00',
   bankTransferInstructions:
     'Banco Santander · Cuenta Vista N° 0-000-842190-4 · Titular: FioStyle.cl · Enviar comprobante de transferencia por WhatsApp para reservar tu talla y coordinar la entrega.',
   warrantyPolicy:

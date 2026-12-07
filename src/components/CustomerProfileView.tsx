@@ -32,6 +32,7 @@ import {
   getNextCustomerTierProgress,
   getRecordTimeMs,
   partitionCustomerOrders,
+  resolveActiveWhatsAppRoute,
 } from '../utils/storeLogic';
 
 type ProfileSectionTab = 'todo' | 'compras' | 'promociones' | 'datos';
@@ -558,8 +559,9 @@ export function CustomerProfileView({
                     order.totalClp,
                     storeConfig.pointsPerThousandClp,
                   );
+                  const activeRoute = resolveActiveWhatsAppRoute(storeConfig);
                   const whatsappUrl = buildWhatsAppUrl(
-                    storeConfig.whatsappNumber,
+                    activeRoute.number,
                     buildWhatsAppOrderMessage(order, storeConfig),
                   );
                   const isConfirmingCancel = confirmCancelOrderId === order.id;

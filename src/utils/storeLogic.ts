@@ -14,6 +14,7 @@ import {
   type RewardBenefit,
   type RewardRedemption,
   type StoreConfig,
+  type WhatsAppRoutingMode,
 } from '../types/store';
 
 export function isVerifiedAdminEmail(email?: string | null, emailVerified?: boolean): boolean {
@@ -223,6 +224,7 @@ export function buildWhatsAppOrderMessage(
 }
 
 export const OFFICIAL_WHATSAPP_NUMBER = '56950392469';
+export const SECONDARY_WHATSAPP_NUMBER = '56921932384';
 const LEGACY_PLACEHOLDER_WHATSAPP = '56998765432';
 
 export function resolveEffectiveWhatsAppNumber(raw?: string | null): string {
@@ -230,7 +232,120 @@ export function resolveEffectiveWhatsAppNumber(raw?: string | null): string {
   if (!cleanDigits || cleanDigits === LEGACY_PLACEHOLDER_WHATSAPP) {
     return OFFICIAL_WHATSAPP_NUMBER;
   }
-  return cleanDigits;
+  return formatChileanWhatsAppDigits(cleanDigits) || OFFICIAL_WHATSAPP_NUMBER;
+}
+
+export function normalizeScheduleTime(raw?: string | null, fallback = '14:00'): string {
+  const trimmed = (raw ?? '').trim();
+  return /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(trimmed) ? trimmed : fallback;
+}
+
+export function parseTimeToMinutes(hhmm?: string | null, fallbackMinutes = 840): number {
+  const trimmed = (hhmm ?? '').trim();
+  const match = /^([01][0-9]|2[0-3]):([0-5][0-9])$/.exec(trimmed);
+  if (!match) return fallbackMinutes;
+  return Number.parseInt(match[1], 10) * 60 + Number.parseInt(match[2], 10);
+}
+
+export function getSantiagoMinutesOfDay(date: Date = new Date()): number {
+  try {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'America/Santiago',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).formatToParts(date);
+    const hourStr = parts.find((p) => p.type === 'hour')?.value ?? '00';
+    const minStr = parts.find((p) => p.type === 'minute')?.value ?? '00';
+    const hour = Number.parseInt(hourStr, 10) % 24;
+    const minute = Number.parseInt(minStr, 10) % 60;
+    return hour * 60 + minute;
+  } catch {
+    return date.getHours() * 60 + date.getMinutes();
+  }
+}
+
+export function isTimeWithinScheduleWindow(
+  minutesOfDay: number,
+  startHhmm: string,
+  endHhmm: string,
+): boolean {
+  const start = parseTimeToMinutes(startHhmm, 840);
+  const end = parseTimeToMinutes(endHhmm, 1260);
+  if (start === end) return false;
+  if (start < end) {
+    return minutesOfDay >= start && minutesOfDay < end;
+  }
+  return minutesOfDay >= start || minutesOfDay < end;
+}
+
+export interface ActiveWhatsAppRoute {
+  activeTarget: 'primary' | 'secondary';
+  number: string;
+  displayNumber: string;
+  label: string;
+  mode: WhatsAppRoutingMode;
+}
+
+export function resolveActiveWhatsAppRoute(
+  config: Pick<
+    StoreConfig,
+    | 'whatsappNumber'
+    | 'whatsappPrimaryLabel'
+    | 'whatsappSecondaryNumber'
+    | 'whatsappSecondaryLabel'
+    | 'whatsappRoutingMode'
+    | 'whatsappScheduleSecondaryStart'
+    | 'whatsappScheduleSecondaryEnd'
+  >,
+  now: Date = new Date(),
+): ActiveWhatsAppRoute {
+  const primaryNumber = resolveEffectiveWhatsAppNumber(config.whatsappNumber);
+  const secondaryDigits = formatChileanWhatsAppDigits(
+    config.whatsappSecondaryNumber || SECONDARY_WHATSAPP_NUMBER,
+  );
+  const secondaryNumber = secondaryDigits || SECONDARY_WHATSAPP_NUMBER;
+  const primaryLabel = (config.whatsappPrimaryLabel ?? '').trim() || 'Contacto 1';
+  const secondaryLabel = (config.whatsappSecondaryLabel ?? '').trim() || 'Contacto 2';
+  const mode: WhatsAppRoutingMode =
+    config.whatsappRoutingMode === 'manual_secondary' ||
+    config.whatsappRoutingMode === 'schedule' ||
+    config.whatsappRoutingMode === 'manual_primary'
+      ? config.whatsappRoutingMode
+      : 'manual_primary';
+
+  if (mode === 'manual_secondary') {
+    return {
+      activeTarget: 'secondary',
+      number: secondaryNumber,
+      displayNumber: formatWhatsAppDisplayNumber(secondaryNumber),
+      label: secondaryLabel,
+      mode,
+    };
+  }
+
+  if (mode === 'schedule') {
+    const start = normalizeScheduleTime(config.whatsappScheduleSecondaryStart, '14:00');
+    const end = normalizeScheduleTime(config.whatsappScheduleSecondaryEnd, '21:00');
+    const minutesNow = getSantiagoMinutesOfDay(now);
+    if (isTimeWithinScheduleWindow(minutesNow, start, end)) {
+      return {
+        activeTarget: 'secondary',
+        number: secondaryNumber,
+        displayNumber: formatWhatsAppDisplayNumber(secondaryNumber),
+        label: secondaryLabel,
+        mode,
+      };
+    }
+  }
+
+  return {
+    activeTarget: 'primary',
+    number: primaryNumber,
+    displayNumber: formatWhatsAppDisplayNumber(primaryNumber),
+    label: primaryLabel,
+    mode,
+  };
 }
 
 export function formatWhatsAppDisplayNumber(raw?: string | null): string {

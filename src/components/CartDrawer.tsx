@@ -34,6 +34,7 @@ import {
   formatClp,
   generateOrderNumber,
   getCartItemKey,
+  resolveActiveWhatsAppRoute,
   validateCheckoutForm,
 } from '../utils/storeLogic';
 import { ClpAmountInput } from './ClpAmountInput';
@@ -238,8 +239,9 @@ export function CartDrawer({
     try {
       await onPersistOrder(orderPayload, activeRedemption?.id ?? null);
 
+      const activeRoute = resolveActiveWhatsAppRoute(storeConfig);
       const whatsappMessage = buildWhatsAppOrderMessage(orderPayload, storeConfig);
-      const whatsappUrl = buildWhatsAppUrl(storeConfig.whatsappNumber, whatsappMessage);
+      const whatsappUrl = buildWhatsAppUrl(activeRoute.number, whatsappMessage);
 
       setConfirmedOrder({
         orderNumber,

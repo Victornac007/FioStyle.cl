@@ -1,12 +1,14 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Camera,
+  Clock,
   Database,
   Edit3,
   Instagram,
   MessageCircle,
   Minus,
+  PhoneCall,
   Plus,
   Trash2,
 } from 'lucide-react';
@@ -24,6 +26,7 @@ import type {
   ShoppingBagStatus,
   StoreConfig,
   StoreThemeId,
+  WhatsAppRoutingMode,
 } from '../../types/store';
 import { compressImageFileToDataUrl } from '../../utils/imageCapture';
 import {
@@ -31,9 +34,14 @@ import {
   buildRawWhatsAppChatUrl,
   calculateFinancialSummary,
   formatClp,
+  formatWhatsAppDisplayNumber,
   generateSafeId,
   getEffectiveProductStock,
   getRecordTimeMs,
+  normalizeScheduleTime,
+  resolveActiveWhatsAppRoute,
+  resolveEffectiveWhatsAppNumber,
+  SECONDARY_WHATSAPP_NUMBER,
 } from '../../utils/storeLogic';
 import { ClpAmountInput } from '../ClpAmountInput';
 import { SafeImage } from '../SafeImage';
@@ -96,7 +104,7 @@ interface AdminDashboardProps {
     dateIso: string;
   }) => Promise<void>;
   onDeleteFinance: (entryId: string) => Promise<void>;
-  onSaveStoreConfig: (config: StoreConfig) => Promise<void>;
+  onSaveStoreConfig: (config: StoreConfig) => Promise<{ rulesSyncPending?: boolean } | void>;
   onSaveReward: (reward: Omit<RewardBenefit, 'createdAt' | 'updatedAt'> & { isNew?: boolean }) => Promise<void>;
   onDeleteReward: (rewardId: string) => Promise<void>;
   onSaveInstagramPost: (post: Omit<InstagramPost, 'createdAt' | 'updatedAt'> & { isNew?: boolean }) => Promise<void>;
@@ -154,6 +162,30 @@ export function AdminDashboard({
   // Policies form state
   const [policyForm, setPolicyForm] = useState<StoreConfig>(storeConfig);
   const [savingPolicies, setSavingPolicies] = useState(false);
+  const [switchingRouting, setSwitchingRouting] = useState(false);
+  const [clockTick, setClockTick] = useState(() => Date.now());
+
+  useEffect(() => {
+    setPolicyForm(storeConfig);
+  }, [storeConfig]);
+
+  useEffect(() => {
+    const id = window.setInterval(() => setClockTick(Date.now()), 30000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const liveRoute = useMemo(
+    () => resolveActiveWhatsAppRoute(storeConfig, new Date(clockTick)),
+    [storeConfig, clockTick],
+  );
+  const primaryDisplay = formatWhatsAppDisplayNumber(storeConfig.whatsappNumber);
+  const secondaryDisplay = formatWhatsAppDisplayNumber(
+    storeConfig.whatsappSecondaryNumber || SECONDARY_WHATSAPP_NUMBER,
+  );
+  const primaryLabel = (storeConfig.whatsappPrimaryLabel || '').trim() || 'Contacto 1';
+  const secondaryLabel = (storeConfig.whatsappSecondaryLabel || '').trim() || 'Contacto 2';
+  const scheduleStart = normalizeScheduleTime(storeConfig.whatsappScheduleSecondaryStart, '14:00');
+  const scheduleEnd = normalizeScheduleTime(storeConfig.whatsappScheduleSecondaryEnd, '21:00');
 
   // Reward editor state
   const [rewardTitle, setRewardTitle] = useState('');
@@ -240,15 +272,64 @@ export function AdminDashboard({
     notify('Movimiento financiero registrado.');
   };
 
+  const handleQuickRoutingSwitch = async (nextMode: WhatsAppRoutingMode) => {
+    setSwitchingRouting(true);
+    try {
+      const updatedCfg: StoreConfig = {
+        ...storeConfig,
+        whatsappRoutingMode: nextMode,
+        themeId: resolveStoreTheme(storeConfig.themeId || activeTheme),
+      };
+      setPolicyForm(updatedCfg);
+      const res = await onSaveStoreConfig(updatedCfg);
+      const resolved = resolveActiveWhatsAppRoute(updatedCfg);
+      if (res?.rulesSyncPending) {
+        notify(
+          `Pedidos dirigidos ahora a ${resolved.label} (${resolved.displayNumber}). Publica las reglas en Firebase para guardar turnos por horario en la nube.`,
+        );
+      } else if (nextMode === 'schedule') {
+        notify(
+          `Horario automático activado (${scheduleStart}–${scheduleEnd} hrs → ${secondaryLabel}). En turno ahora: ${resolved.label} (${resolved.displayNumber}).`,
+        );
+      } else {
+        notify(`Switch actualizado: pedidos dirigidos a ${resolved.label} (${resolved.displayNumber}).`);
+      }
+    } finally {
+      setSwitchingRouting(false);
+    }
+  };
+
   const handleSavePoliciesSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSavingPolicies(true);
     try {
-      await onSaveStoreConfig({
+      const normalizedCfg: StoreConfig = {
         ...policyForm,
+        whatsappNumber: resolveEffectiveWhatsAppNumber(policyForm.whatsappNumber),
+        whatsappSecondaryNumber: resolveEffectiveWhatsAppNumber(
+          policyForm.whatsappSecondaryNumber || SECONDARY_WHATSAPP_NUMBER,
+        ),
+        whatsappPrimaryLabel: (policyForm.whatsappPrimaryLabel || '').trim() || 'Contacto 1',
+        whatsappSecondaryLabel: (policyForm.whatsappSecondaryLabel || '').trim() || 'Contacto 2',
+        whatsappRoutingMode: policyForm.whatsappRoutingMode || 'manual_primary',
+        whatsappScheduleSecondaryStart: normalizeScheduleTime(
+          policyForm.whatsappScheduleSecondaryStart,
+          '14:00',
+        ),
+        whatsappScheduleSecondaryEnd: normalizeScheduleTime(
+          policyForm.whatsappScheduleSecondaryEnd,
+          '21:00',
+        ),
         themeId: resolveStoreTheme(policyForm.themeId || activeTheme),
-      });
-      notify('Políticas de garantía, devoluciones y configuración actualizadas en vivo.');
+      };
+      const res = await onSaveStoreConfig(normalizedCfg);
+      if (res?.rulesSyncPending) {
+        notify(
+          'Configuración aplicada localmente. Recuerda publicar firestore.rules en Firebase Console para sincronizar ambos números y horarios.',
+        );
+      } else {
+        notify('Canales de WhatsApp, horarios y políticas actualizados en vivo.');
+      }
     } finally {
       setSavingPolicies(false);
     }
@@ -351,6 +432,89 @@ export function AdminDashboard({
           {statusNotice}
         </div>
       )}
+
+      {/* Live Couple WhatsApp Switch & Shift Status Bar */}
+      <section
+        aria-label="Selector rápido de WhatsApp para pedidos"
+        className="bg-card border border-line p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+      >
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
+              <MessageCircle className="w-4 h-4 text-accent-ink" />
+              <span>Atención de pedidos por WhatsApp:</span>
+            </span>
+            <span className="font-mono font-semibold text-accent-ink">
+              {liveRoute.label} ({liveRoute.displayNumber})
+            </span>
+            <span className="px-2 py-0.5 bg-canvas border border-line text-[11px] text-muted">
+              {liveRoute.mode === 'schedule'
+                ? `Automático por horario (${scheduleStart}–${scheduleEnd} hrs)`
+                : 'Switch manual activo'}
+            </span>
+          </div>
+          <p className="text-xs text-muted">
+            Cambia en cualquier momento quién recibe los pedidos de las clientas o usa el turno automático.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={switchingRouting}
+            onClick={() => void handleQuickRoutingSwitch('manual_primary')}
+            aria-pressed={storeConfig.whatsappRoutingMode !== 'manual_secondary' && storeConfig.whatsappRoutingMode !== 'schedule'}
+            className={`px-3.5 py-2 text-xs font-medium border transition-colors cursor-pointer disabled:opacity-60 ${
+              storeConfig.whatsappRoutingMode !== 'manual_secondary' &&
+              storeConfig.whatsappRoutingMode !== 'schedule'
+                ? 'bg-primary text-on-primary border-primary'
+                : 'bg-canvas text-ink border-input hover:border-primary'
+            }`}
+          >
+            {primaryLabel} ({primaryDisplay})
+          </button>
+
+          <button
+            type="button"
+            disabled={switchingRouting}
+            onClick={() => void handleQuickRoutingSwitch('manual_secondary')}
+            aria-pressed={storeConfig.whatsappRoutingMode === 'manual_secondary'}
+            className={`px-3.5 py-2 text-xs font-medium border transition-colors cursor-pointer disabled:opacity-60 ${
+              storeConfig.whatsappRoutingMode === 'manual_secondary'
+                ? 'bg-primary text-on-primary border-primary'
+                : 'bg-canvas text-ink border-input hover:border-primary'
+            }`}
+          >
+            {secondaryLabel} ({secondaryDisplay})
+          </button>
+
+          <button
+            type="button"
+            disabled={switchingRouting}
+            onClick={() => void handleQuickRoutingSwitch('schedule')}
+            aria-pressed={storeConfig.whatsappRoutingMode === 'schedule'}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium border transition-colors cursor-pointer disabled:opacity-60 ${
+              storeConfig.whatsappRoutingMode === 'schedule'
+                ? 'bg-primary text-on-primary border-primary'
+                : 'bg-canvas text-ink border-input hover:border-primary'
+            }`}
+          >
+            <Clock className="w-3.5 h-3.5" />
+            <span>Por horario ({scheduleStart}–{scheduleEnd})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setPolicyForm({ ...storeConfig, themeId: activeTheme });
+              setTab('politicas');
+            }}
+            className="px-3 py-2 text-xs font-medium text-accent-ink hover:underline cursor-pointer"
+          >
+            Configurar horarios
+          </button>
+        </div>
+      </section>
 
       {/* Top KPI Summary Row */}
       <div className="grid grid-cols-2 lg:grid-cols-6 gap-4">
@@ -1379,7 +1543,7 @@ export function AdminDashboard({
             </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <label htmlFor="cfg-name" className="block text-xs text-muted mb-1">
                 Nombre de la tienda
@@ -1394,19 +1558,6 @@ export function AdminDashboard({
             </div>
 
             <div>
-              <label htmlFor="cfg-wa" className="block text-xs text-muted mb-1">
-                WhatsApp administrador (solo dígitos, ej. 569...)
-              </label>
-              <input
-                id="cfg-wa"
-                type="text"
-                value={policyForm.whatsappNumber}
-                onChange={(e) => setPolicyForm({ ...policyForm, whatsappNumber: e.target.value })}
-                className="w-full px-3.5 py-2.5 text-sm font-mono bg-card text-ink border border-input"
-              />
-            </div>
-
-            <div>
               <label htmlFor="cfg-ig" className="block text-xs text-muted mb-1">
                 Cuenta de Instagram
               </label>
@@ -1417,6 +1568,248 @@ export function AdminDashboard({
                 onChange={(e) => setPolicyForm({ ...policyForm, instagramHandle: e.target.value })}
                 className="w-full px-3.5 py-2.5 text-sm bg-card text-ink border border-input"
               />
+            </div>
+          </div>
+
+          {/* Dual WhatsApp Numbers + Switch & Schedule Controls */}
+          <div className="border border-line bg-canvas p-5 space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h4 className="text-sm font-semibold text-ink flex items-center gap-2">
+                  <PhoneCall className="w-4 h-4 text-accent-ink" />
+                  <span>Turnos y Switch de WhatsApp para pedidos</span>
+                </h4>
+                <p className="text-xs text-muted mt-0.5">
+                  Configura los dos números de la pareja y decide si los pedidos llegan por Switch manual o por horario automático (hora de Chile).
+                </p>
+              </div>
+              <span className="text-xs font-mono text-accent-ink font-semibold whitespace-nowrap">
+                Destino actual:{' '}
+                {resolveActiveWhatsAppRoute(policyForm).label} (
+                {resolveActiveWhatsAppRoute(policyForm).displayNumber})
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="bg-card border border-line p-4 space-y-3">
+                <p className="text-xs font-semibold text-ink">Contacto 1 (Principal)</p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label htmlFor="cfg-wa-label1" className="block text-[11px] text-muted mb-1">
+                      Nombre / Etiqueta
+                    </label>
+                    <input
+                      id="cfg-wa-label1"
+                      type="text"
+                      value={policyForm.whatsappPrimaryLabel ?? 'Contacto 1'}
+                      onChange={(e) =>
+                        setPolicyForm({ ...policyForm, whatsappPrimaryLabel: e.target.value })
+                      }
+                      placeholder="Ej. Fiorela"
+                      className="w-full px-3 py-2 text-xs bg-card text-ink border border-input"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="cfg-wa" className="block text-[11px] text-muted mb-1">
+                      Número WhatsApp
+                    </label>
+                    <input
+                      id="cfg-wa"
+                      type="text"
+                      value={policyForm.whatsappNumber}
+                      onChange={(e) =>
+                        setPolicyForm({ ...policyForm, whatsappNumber: e.target.value })
+                      }
+                      placeholder="56950392469"
+                      className="w-full px-3 py-2 text-xs font-mono bg-card text-ink border border-input"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="bg-card border border-line p-4 space-y-3">
+                <p className="text-xs font-semibold text-ink">Contacto 2 (Segundo número)</p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label htmlFor="cfg-wa-label2" className="block text-[11px] text-muted mb-1">
+                      Nombre / Etiqueta
+                    </label>
+                    <input
+                      id="cfg-wa-label2"
+                      type="text"
+                      value={policyForm.whatsappSecondaryLabel ?? 'Contacto 2'}
+                      onChange={(e) =>
+                        setPolicyForm({ ...policyForm, whatsappSecondaryLabel: e.target.value })
+                      }
+                      placeholder="Ej. Pareja"
+                      className="w-full px-3 py-2 text-xs bg-card text-ink border border-input"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="cfg-wa2" className="block text-[11px] text-muted mb-1">
+                      Número WhatsApp
+                    </label>
+                    <input
+                      id="cfg-wa2"
+                      type="text"
+                      value={policyForm.whatsappSecondaryNumber ?? SECONDARY_WHATSAPP_NUMBER}
+                      onChange={(e) =>
+                        setPolicyForm({
+                          ...policyForm,
+                          whatsappSecondaryNumber: e.target.value,
+                        })
+                      }
+                      placeholder="921932384"
+                      className="w-full px-3 py-2 text-xs font-mono bg-card text-ink border border-input"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Routing Mode Selector */}
+            <div className="space-y-2.5">
+              <p className="text-xs font-medium text-ink">Modo de derivación de pedidos</p>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                {(
+                  [
+                    {
+                      mode: 'manual_primary' as const,
+                      title: `Switch: ${policyForm.whatsappPrimaryLabel || 'Contacto 1'}`,
+                      desc: `Todos los pedidos van a ${formatWhatsAppDisplayNumber(policyForm.whatsappNumber)}`,
+                    },
+                    {
+                      mode: 'manual_secondary' as const,
+                      title: `Switch: ${policyForm.whatsappSecondaryLabel || 'Contacto 2'}`,
+                      desc: `Todos los pedidos van a ${formatWhatsAppDisplayNumber(policyForm.whatsappSecondaryNumber || SECONDARY_WHATSAPP_NUMBER)}`,
+                    },
+                    {
+                      mode: 'schedule' as const,
+                      title: 'Automático por horario',
+                      desc: 'Cambia solo según el tramo horario configurado',
+                    },
+                  ]
+                ).map((opt) => {
+                  const selected = (policyForm.whatsappRoutingMode || 'manual_primary') === opt.mode;
+                  return (
+                    <button
+                      key={opt.mode}
+                      type="button"
+                      onClick={() =>
+                        setPolicyForm({ ...policyForm, whatsappRoutingMode: opt.mode })
+                      }
+                      className={`p-3.5 text-left border transition-colors cursor-pointer ${
+                        selected
+                          ? 'bg-primary text-on-primary border-primary'
+                          : 'bg-card text-ink border-input hover:border-primary'
+                      }`}
+                    >
+                      <p className="text-xs font-semibold">{opt.title}</p>
+                      <p
+                        className={`text-[11px] mt-1 ${
+                          selected ? 'text-on-primary/85' : 'text-muted'
+                        }`}
+                      >
+                        {opt.desc}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Schedule Hours Editor */}
+            <div className="bg-card border border-line p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-ink">
+                  Horario asignado a {policyForm.whatsappSecondaryLabel || 'Contacto 2'} (Hora Santiago, Chile)
+                </p>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {[
+                    { label: 'Mañana 09:00–14:00', start: '09:00', end: '14:00' },
+                    { label: 'Tarde 14:00–21:00', start: '14:00', end: '21:00' },
+                    { label: 'Noche 21:00–09:00', start: '21:00', end: '09:00' },
+                  ].map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() =>
+                        setPolicyForm({
+                          ...policyForm,
+                          whatsappRoutingMode: 'schedule',
+                          whatsappScheduleSecondaryStart: preset.start,
+                          whatsappScheduleSecondaryEnd: preset.end,
+                        })
+                      }
+                      className="px-2.5 py-1 text-[11px] border border-line bg-canvas text-ink hover:border-primary cursor-pointer"
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label htmlFor="cfg-wa-start" className="block text-[11px] text-muted mb-1">
+                    Desde (inicio turno {policyForm.whatsappSecondaryLabel || 'Contacto 2'})
+                  </label>
+                  <input
+                    id="cfg-wa-start"
+                    type="time"
+                    value={policyForm.whatsappScheduleSecondaryStart || '14:00'}
+                    onChange={(e) =>
+                      setPolicyForm({
+                        ...policyForm,
+                        whatsappScheduleSecondaryStart: e.target.value,
+                      })
+                    }
+                    className="w-full px-3 py-2 text-xs font-mono bg-card text-ink border border-input"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="cfg-wa-end" className="block text-[11px] text-muted mb-1">
+                    Hasta (vuelve a {policyForm.whatsappPrimaryLabel || 'Contacto 1'})
+                  </label>
+                  <input
+                    id="cfg-wa-end"
+                    type="time"
+                    value={policyForm.whatsappScheduleSecondaryEnd || '21:00'}
+                    onChange={(e) =>
+                      setPolicyForm({
+                        ...policyForm,
+                        whatsappScheduleSecondaryEnd: e.target.value,
+                      })
+                    }
+                    className="w-full px-3 py-2 text-xs font-mono bg-card text-ink border border-input"
+                  />
+                </div>
+              </div>
+
+              <p className="text-[11px] text-muted">
+                En modo horario, entre{' '}
+                <strong className="text-ink">
+                  {normalizeScheduleTime(policyForm.whatsappScheduleSecondaryStart, '14:00')}
+                </strong>{' '}
+                y{' '}
+                <strong className="text-ink">
+                  {normalizeScheduleTime(policyForm.whatsappScheduleSecondaryEnd, '21:00')}
+                </strong>{' '}
+                hrs los pedidos se abrirán en el WhatsApp de{' '}
+                <strong className="text-ink">
+                  {policyForm.whatsappSecondaryLabel || 'Contacto 2'} (
+                  {formatWhatsAppDisplayNumber(
+                    policyForm.whatsappSecondaryNumber || SECONDARY_WHATSAPP_NUMBER,
+                  )}
+                  )
+                </strong>
+                . Fuera de ese horario, llegarán automáticamente a{' '}
+                <strong className="text-ink">
+                  {policyForm.whatsappPrimaryLabel || 'Contacto 1'} (
+                  {formatWhatsAppDisplayNumber(policyForm.whatsappNumber)})
+                </strong>
+                .
+              </p>
             </div>
           </div>
 

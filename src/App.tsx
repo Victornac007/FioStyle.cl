@@ -83,12 +83,14 @@ import {
 } from './data/themes';
 import {
   calculateBagDiscountSummary,
+  formatChileanWhatsAppDigits,
   generateSafeId,
   getCartItemKey,
   getCustomerTier,
   getWelcomeDiscountTier,
   resolveEffectiveWhatsAppNumber,
   resolveSelectedVariant,
+  SECONDARY_WHATSAPP_NUMBER,
 } from './utils/storeLogic';
 
 interface BagSessionMeta {
@@ -214,13 +216,27 @@ function StoreApp() {
   const products = cloudProducts.length > 0 ? cloudProducts : SEED_PRODUCTS;
   const productCosts =
     Object.keys(cloudProductCosts).length > 0 ? cloudProductCosts : SEED_PRODUCT_COSTS;
+  const [optimisticConfig, setOptimisticConfig] = useState<StoreConfig | null>(null);
   const storeConfig: StoreConfig = useMemo(() => {
-    const base = cloudConfig || DEFAULT_STORE_CONFIG;
+    const base = optimisticConfig || cloudConfig || DEFAULT_STORE_CONFIG;
     return {
+      ...DEFAULT_STORE_CONFIG,
       ...base,
       whatsappNumber: resolveEffectiveWhatsAppNumber(base.whatsappNumber),
+      whatsappPrimaryLabel:
+        base.whatsappPrimaryLabel?.trim() || DEFAULT_STORE_CONFIG.whatsappPrimaryLabel,
+      whatsappSecondaryNumber:
+        formatChileanWhatsAppDigits(base.whatsappSecondaryNumber || SECONDARY_WHATSAPP_NUMBER) ||
+        SECONDARY_WHATSAPP_NUMBER,
+      whatsappSecondaryLabel:
+        base.whatsappSecondaryLabel?.trim() || DEFAULT_STORE_CONFIG.whatsappSecondaryLabel,
+      whatsappRoutingMode: base.whatsappRoutingMode || DEFAULT_STORE_CONFIG.whatsappRoutingMode,
+      whatsappScheduleSecondaryStart:
+        base.whatsappScheduleSecondaryStart || DEFAULT_STORE_CONFIG.whatsappScheduleSecondaryStart,
+      whatsappScheduleSecondaryEnd:
+        base.whatsappScheduleSecondaryEnd || DEFAULT_STORE_CONFIG.whatsappScheduleSecondaryEnd,
     };
-  }, [cloudConfig]);
+  }, [optimisticConfig, cloudConfig]);
   const rewards = cloudRewards.length > 0 ? cloudRewards : SEED_REWARDS;
   const instagramPosts = cloudInstagram.length > 0 ? cloudInstagram : SEED_INSTAGRAM_POSTS;
   const finances = cloudFinances.length > 0 ? cloudFinances : SEED_FINANCES;
@@ -295,6 +311,15 @@ function StoreApp() {
       ...storeConfig,
       themeId,
     });
+  };
+
+  const handleSaveStoreConfig = async (cfg: StoreConfig) => {
+    setOptimisticConfig(cfg);
+    const res = await saveStoreConfig(cfg);
+    if (!res?.rulesSyncPending) {
+      setOptimisticConfig(null);
+    }
+    return res;
   };
 
   const showToast = (msg: string) => {
@@ -826,7 +851,7 @@ function StoreApp() {
             onDeleteBag={(bagId) => deleteShoppingBagAsAdmin(bagId)}
             onAddFinance={(entry) => addFinanceEntry(firebaseUser.uid, entry)}
             onDeleteFinance={(entryId) => deleteFinanceEntry(entryId)}
-            onSaveStoreConfig={(cfg) => saveStoreConfig(cfg)}
+            onSaveStoreConfig={handleSaveStoreConfig}
             onSaveReward={(rew) => saveRewardBenefit(rew)}
             onDeleteReward={(rewId) => deleteRewardBenefit(rewId)}
             onSaveInstagramPost={(post) => saveInstagramPost(post)}

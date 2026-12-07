@@ -72,10 +72,18 @@ export interface ProductCost {
   updatedAt?: unknown;
 }
 
+export type WhatsAppRoutingMode = 'manual_primary' | 'manual_secondary' | 'schedule';
+
 export interface StoreConfig {
   storeName: string;
   instagramHandle: string;
   whatsappNumber: string;
+  whatsappPrimaryLabel?: string;
+  whatsappSecondaryNumber?: string;
+  whatsappSecondaryLabel?: string;
+  whatsappRoutingMode?: WhatsAppRoutingMode;
+  whatsappScheduleSecondaryStart?: string;
+  whatsappScheduleSecondaryEnd?: string;
   bankTransferInstructions: string;
   warrantyPolicy: string;
   returnsPolicy: string;

@@ -42,10 +42,14 @@ import {
 import {
   calculatePointsEarned,
   deductProductStockForOrderItem,
+  formatChileanWhatsAppDigits,
   generateRedemptionCode,
   generateSafeId,
   getRecordTimeMs,
+  normalizeScheduleTime,
+  resolveActiveWhatsAppRoute,
   resolveEffectiveWhatsAppNumber,
+  SECONDARY_WHATSAPP_NUMBER,
 } from '../utils/storeLogic';
 
 function clampStr(value: string, max: number): string {
@@ -573,22 +577,71 @@ export async function deleteProductAndCost(productId: string): Promise<void> {
   }
 }
 
-export async function saveStoreConfig(config: StoreConfig): Promise<void> {
+export async function saveStoreConfig(config: StoreConfig): Promise<{ rulesSyncPending?: boolean }> {
   const path = 'store_config/main';
+  const primaryNumber = resolveEffectiveWhatsAppNumber(config.whatsappNumber).slice(0, 20);
+  const secondaryDigits = formatChileanWhatsAppDigits(
+    config.whatsappSecondaryNumber || SECONDARY_WHATSAPP_NUMBER,
+  );
+  const secondaryNumber = (secondaryDigits || SECONDARY_WHATSAPP_NUMBER).slice(0, 20);
+  const routingMode =
+    config.whatsappRoutingMode === 'manual_secondary' ||
+    config.whatsappRoutingMode === 'schedule' ||
+    config.whatsappRoutingMode === 'manual_primary'
+      ? config.whatsappRoutingMode
+      : 'manual_primary';
+  const scheduleStart = normalizeScheduleTime(config.whatsappScheduleSecondaryStart, '14:00');
+  const scheduleEnd = normalizeScheduleTime(config.whatsappScheduleSecondaryEnd, '21:00');
+
+  const basePayload = {
+    storeName: clampStr(config.storeName, 80) || 'FioStyle.cl',
+    instagramHandle: clampStr(config.instagramHandle, 60) || '@fiostyle.cl',
+    whatsappNumber: primaryNumber,
+    bankTransferInstructions: clampStr(config.bankTransferInstructions, 1500),
+    warrantyPolicy: clampStr(config.warrantyPolicy, SCHEMA_LIMITS.POLICY_MAX),
+    returnsPolicy: clampStr(config.returnsPolicy, SCHEMA_LIMITS.POLICY_MAX),
+    metroDeliveryPolicy: clampStr(config.metroDeliveryPolicy, SCHEMA_LIMITS.METRO_POLICY_MAX),
+    pointsPerThousandClp: Math.max(0, Math.min(100, Number(config.pointsPerThousandClp) || 1)),
+    themeId: resolveStoreTheme(config.themeId),
+    updatedAt: serverTimestamp(),
+  };
+
   try {
     await setDoc(doc(db, 'store_config', 'main'), {
-      storeName: clampStr(config.storeName, 80) || 'FioStyle.cl',
-      instagramHandle: clampStr(config.instagramHandle, 60) || '@fiostyle.cl',
-      whatsappNumber: resolveEffectiveWhatsAppNumber(config.whatsappNumber).slice(0, 20),
-      bankTransferInstructions: clampStr(config.bankTransferInstructions, 1500),
-      warrantyPolicy: clampStr(config.warrantyPolicy, SCHEMA_LIMITS.POLICY_MAX),
-      returnsPolicy: clampStr(config.returnsPolicy, SCHEMA_LIMITS.POLICY_MAX),
-      metroDeliveryPolicy: clampStr(config.metroDeliveryPolicy, SCHEMA_LIMITS.METRO_POLICY_MAX),
-      pointsPerThousandClp: Math.max(0, Math.min(100, Number(config.pointsPerThousandClp) || 1)),
-      themeId: resolveStoreTheme(config.themeId),
-      updatedAt: serverTimestamp(),
+      ...basePayload,
+      whatsappPrimaryLabel: clampStr(config.whatsappPrimaryLabel || 'Contacto 1', 60) || 'Contacto 1',
+      whatsappSecondaryNumber: secondaryNumber,
+      whatsappSecondaryLabel:
+        clampStr(config.whatsappSecondaryLabel || 'Contacto 2', 60) || 'Contacto 2',
+      whatsappRoutingMode: routingMode,
+      whatsappScheduleSecondaryStart: scheduleStart,
+      whatsappScheduleSecondaryEnd: scheduleEnd,
     });
+    return { rulesSyncPending: false };
   } catch (error) {
+    const code =
+      typeof error === 'object' && error !== null && 'code' in error
+        ? String((error as { code?: unknown }).code)
+        : '';
+    if (code === 'permission-denied') {
+      try {
+        const activeRoute = resolveActiveWhatsAppRoute({
+          ...config,
+          whatsappNumber: primaryNumber,
+          whatsappSecondaryNumber: secondaryNumber,
+          whatsappRoutingMode: routingMode,
+          whatsappScheduleSecondaryStart: scheduleStart,
+          whatsappScheduleSecondaryEnd: scheduleEnd,
+        });
+        await setDoc(doc(db, 'store_config', 'main'), {
+          ...basePayload,
+          whatsappNumber: activeRoute.number.slice(0, 20),
+        });
+        return { rulesSyncPending: true };
+      } catch (fallbackErr) {
+        handleFirestoreError(fallbackErr, OperationType.WRITE, path);
+      }
+    }
     handleFirestoreError(error, OperationType.WRITE, path);
   }
 }

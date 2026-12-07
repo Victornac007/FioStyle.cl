@@ -98,6 +98,8 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'storeName', 'instagramHandle', 'whatsappNumber',
+          'whatsappPrimaryLabel', 'whatsappSecondaryNumber', 'whatsappSecondaryLabel',
+          'whatsappRoutingMode', 'whatsappScheduleSecondaryStart', 'whatsappScheduleSecondaryEnd',
           'bankTransferInstructions', 'warrantyPolicy',
           'returnsPolicy', 'metroDeliveryPolicy',
           'pointsPerThousandClp', 'themeId', 'updatedAt'
@@ -105,6 +107,12 @@ service cloud.firestore {
         data.storeName is string && data.storeName.size() >= 2 && data.storeName.size() <= 80 &&
         data.instagramHandle is string && data.instagramHandle.size() >= 2 && data.instagramHandle.size() <= 60 &&
         data.whatsappNumber is string && data.whatsappNumber.size() >= 8 && data.whatsappNumber.size() <= 20 && data.whatsappNumber.matches('^[0-9]+$') &&
+        (!('whatsappPrimaryLabel' in data) || (data.whatsappPrimaryLabel is string && data.whatsappPrimaryLabel.size() <= 60)) &&
+        (!('whatsappSecondaryNumber' in data) || (data.whatsappSecondaryNumber is string && data.whatsappSecondaryNumber.size() >= 8 && data.whatsappSecondaryNumber.size() <= 20 && data.whatsappSecondaryNumber.matches('^[0-9]+$'))) &&
+        (!('whatsappSecondaryLabel' in data) || (data.whatsappSecondaryLabel is string && data.whatsappSecondaryLabel.size() <= 60)) &&
+        (!('whatsappRoutingMode' in data) || (data.whatsappRoutingMode is string && data.whatsappRoutingMode in ['manual_primary', 'manual_secondary', 'schedule'])) &&
+        (!('whatsappScheduleSecondaryStart' in data) || (data.whatsappScheduleSecondaryStart is string && data.whatsappScheduleSecondaryStart.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$'))) &&
+        (!('whatsappScheduleSecondaryEnd' in data) || (data.whatsappScheduleSecondaryEnd is string && data.whatsappScheduleSecondaryEnd.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$'))) &&
         data.bankTransferInstructions is string && data.bankTransferInstructions.size() <= 1500 &&
         data.warrantyPolicy is string && data.warrantyPolicy.size() <= 6000 &&
         data.returnsPolicy is string && data.returnsPolicy.size() <= 6000 &&

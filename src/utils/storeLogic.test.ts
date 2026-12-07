@@ -27,13 +27,17 @@ import {
   getNextCustomerTierProgress,
   getRecordTimeMs,
   getWelcomeDiscountTier,
+  isTimeWithinScheduleWindow,
   isVerifiedAdminEmail,
+  normalizeScheduleTime,
   OFFICIAL_WHATSAPP_NUMBER,
   partitionCustomerOrders,
   parseClpInput,
+  resolveActiveWhatsAppRoute,
   resolveCatalogViewMode,
   resolveEffectiveWhatsAppNumber,
   resolveSelectedVariant,
+  SECONDARY_WHATSAPP_NUMBER,
   validateCheckoutForm,
 } from './storeLogic';
 import { SEED_FINANCES, SEED_PRODUCT_COSTS, SEED_PRODUCTS, SEED_REWARDS } from '../data/seedData';
@@ -628,6 +632,61 @@ test('parseClpInput and formatClpInputValue support Chilean peso values such as 
   assert.equal(formatClpInputValue(18990), '18.990');
   assert.equal(formatClpInputValue(0, true), '');
   assert.equal(formatClpInputValue(0, false), '0');
+});
+
+test('dual WhatsApp switch and schedule routing direct orders to primary or secondary number (921932384)', () => {
+  assert.equal(SECONDARY_WHATSAPP_NUMBER, '56921932384');
+  assert.equal(resolveEffectiveWhatsAppNumber('921932384'), '56921932384');
+  assert.equal(normalizeScheduleTime('25:99', '14:00'), '14:00');
+
+  const baseConfig = {
+    whatsappNumber: '56950392469',
+    whatsappPrimaryLabel: 'Fiorela',
+    whatsappSecondaryNumber: '921932384',
+    whatsappSecondaryLabel: 'Pareja',
+    whatsappScheduleSecondaryStart: '14:00',
+    whatsappScheduleSecondaryEnd: '21:00',
+  };
+
+  const manualPrimary = resolveActiveWhatsAppRoute({
+    ...baseConfig,
+    whatsappRoutingMode: 'manual_primary',
+  });
+  assert.equal(manualPrimary.activeTarget, 'primary');
+  assert.equal(manualPrimary.number, '56950392469');
+
+  const manualSecondary = resolveActiveWhatsAppRoute({
+    ...baseConfig,
+    whatsappRoutingMode: 'manual_secondary',
+  });
+  assert.equal(manualSecondary.activeTarget, 'secondary');
+  assert.equal(manualSecondary.number, '56921932384');
+  assert.equal(manualSecondary.displayNumber, '+56 9 2193 2384');
+
+  // Same-day window 14:00 - 21:00
+  assert.equal(isTimeWithinScheduleWindow(13 * 60 + 59, '14:00', '21:00'), false);
+  assert.equal(isTimeWithinScheduleWindow(14 * 60, '14:00', '21:00'), true);
+  assert.equal(isTimeWithinScheduleWindow(20 * 60 + 59, '14:00', '21:00'), true);
+  assert.equal(isTimeWithinScheduleWindow(21 * 60, '14:00', '21:00'), false);
+
+  // Overnight window 21:00 - 09:00
+  assert.equal(isTimeWithinScheduleWindow(22 * 60, '21:00', '09:00'), true);
+  assert.equal(isTimeWithinScheduleWindow(8 * 60 + 30, '21:00', '09:00'), true);
+  assert.equal(isTimeWithinScheduleWindow(12 * 60, '21:00', '09:00'), false);
+
+  // Check real Date evaluation against America/Santiago (UTC-3 in December)
+  const santiago15h = new Date('2026-12-06T18:30:00.000Z'); // 15:30 Santiago
+  const santiago10h = new Date('2026-12-06T13:30:00.000Z'); // 10:30 Santiago
+  assert.equal(
+    resolveActiveWhatsAppRoute({ ...baseConfig, whatsappRoutingMode: 'schedule' }, santiago15h)
+      .number,
+    '56921932384',
+  );
+  assert.equal(
+    resolveActiveWhatsAppRoute({ ...baseConfig, whatsappRoutingMode: 'schedule' }, santiago10h)
+      .number,
+    '56950392469',
+  );
 });
 
 
