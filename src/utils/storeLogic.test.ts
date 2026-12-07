@@ -10,9 +10,12 @@ import {
   calculateBagDiscountSummary,
   calculateCartTotals,
   calculateChangeDue,
+  calculateCheckoutSummary,
+  calculateDeliveryFeeClp,
   calculateFinancialSummary,
   calculatePointsEarned,
   deductProductStockForOrderItem,
+  DEFAULT_METRO_DELIVERY_FEE_CLP,
   evaluateRedeemablePerks,
   formatChileanWhatsAppDigits,
   formatClp,
@@ -36,8 +39,10 @@ import {
   resolveActiveWhatsAppRoute,
   resolveCatalogViewMode,
   resolveEffectiveWhatsAppNumber,
+  resolveMetroDeliveryFeeClp,
   resolveSelectedVariant,
   SECONDARY_WHATSAPP_NUMBER,
+  USACH_DELIVERY_LABEL,
   validateCheckoutForm,
 } from './storeLogic';
 import { SEED_FINANCES, SEED_PRODUCT_COSTS, SEED_PRODUCTS, SEED_REWARDS } from '../data/seedData';
@@ -80,36 +85,15 @@ test('calculateChangeDue handles exact payment, valid bill, and insufficient bil
   assert.ok(low.error && low.error.includes('$28.900'));
 });
 
-test('validateCheckoutForm enforces Metro delivery station and schedule for both transfer and cash, and cash bill only for cash', () => {
-  const invalidTransfer = validateCheckoutForm(
+test('validateCheckoutForm handles USACH free delivery vs Metro a convenir surcharge and cash bill calculation', () => {
+  const validUsach = validateCheckoutForm(
     {
       customerName: 'Camila Rojas',
       customerPhone: '+56 9 8123 4567',
       customerEmail: 'camila@example.com',
       paymentMethod: 'transferencia',
+      deliveryType: 'usach',
       metroStation: '',
-      deliveryDate: '',
-      deliveryTime: '',
-      deliveryNotes: '',
-      exactPayment: true,
-      cashBillAmountClp: 0,
-    },
-    28900,
-    1,
-  );
-  assert.equal(invalidTransfer.valid, false);
-  assert.ok(invalidTransfer.errors.metroStation);
-  assert.ok(invalidTransfer.errors.deliveryDate);
-  assert.ok(invalidTransfer.errors.deliveryTime);
-  assert.equal(invalidTransfer.errors.cashBillAmountClp, undefined);
-
-  const validTransfer = validateCheckoutForm(
-    {
-      customerName: 'Camila Rojas',
-      customerPhone: '+56 9 8123 4567',
-      customerEmail: 'camila@example.com',
-      paymentMethod: 'transferencia',
-      metroStation: 'Metro Los Leones, salida Providencia',
       deliveryDate: '2026-12-08',
       deliveryTime: '17:00 - 18:00',
       deliveryNotes: '',
@@ -117,6 +101,49 @@ test('validateCheckoutForm enforces Metro delivery station and schedule for both
       cashBillAmountClp: 0,
     },
     28900,
+    1,
+  );
+  assert.equal(validUsach.valid, true);
+  assert.equal(validUsach.errors.metroStation, undefined);
+
+  const invalidMetro = validateCheckoutForm(
+    {
+      customerName: 'Camila Rojas',
+      customerPhone: '+56 9 8123 4567',
+      customerEmail: 'camila@example.com',
+      paymentMethod: 'transferencia',
+      deliveryType: 'metro',
+      metroStation: '',
+      deliveryDate: '',
+      deliveryTime: '',
+      deliveryNotes: '',
+      exactPayment: true,
+      cashBillAmountClp: 0,
+    },
+    30900,
+    1,
+  );
+  assert.equal(invalidMetro.valid, false);
+  assert.ok(invalidMetro.errors.metroStation);
+  assert.ok(invalidMetro.errors.deliveryDate);
+  assert.ok(invalidMetro.errors.deliveryTime);
+  assert.equal(invalidMetro.errors.cashBillAmountClp, undefined);
+
+  const validTransfer = validateCheckoutForm(
+    {
+      customerName: 'Camila Rojas',
+      customerPhone: '+56 9 8123 4567',
+      customerEmail: 'camila@example.com',
+      paymentMethod: 'transferencia',
+      deliveryType: 'metro',
+      metroStation: 'Metro Los Leones, salida Providencia',
+      deliveryDate: '2026-12-08',
+      deliveryTime: '17:00 - 18:00',
+      deliveryNotes: '',
+      exactPayment: true,
+      cashBillAmountClp: 0,
+    },
+    30900,
     1,
   );
   assert.equal(validTransfer.valid, true);
@@ -128,6 +155,7 @@ test('validateCheckoutForm enforces Metro delivery station and schedule for both
       customerPhone: '+56 9 8123 4567',
       customerEmail: 'camila@example.com',
       paymentMethod: 'efectivo',
+      deliveryType: 'metro',
       metroStation: '',
       deliveryDate: '',
       deliveryTime: '',
@@ -135,7 +163,7 @@ test('validateCheckoutForm enforces Metro delivery station and schedule for both
       exactPayment: false,
       cashBillAmountClp: 10000,
     },
-    28900,
+    30900,
     1,
   );
   assert.equal(invalidCash.valid, false);
@@ -150,6 +178,7 @@ test('validateCheckoutForm enforces Metro delivery station and schedule for both
       customerPhone: '+56 9 8123 4567',
       customerEmail: 'camila@example.com',
       paymentMethod: 'efectivo',
+      deliveryType: 'metro',
       metroStation: 'L1 · Los Leones',
       deliveryDate: '2026-12-08',
       deliveryTime: '17:00 - 18:00',
@@ -157,11 +186,11 @@ test('validateCheckoutForm enforces Metro delivery station and schedule for both
       exactPayment: false,
       cashBillAmountClp: 40000,
     },
-    28900,
+    30900,
     1,
   );
   assert.equal(validCash.valid, true);
-  assert.equal(validCash.changeDueClp, 11100);
+  assert.equal(validCash.changeDueClp, 9100);
 });
 
 test('buildWhatsAppOrderMessage and buildWhatsAppUrl include Metro delivery details for both transfer and cash', () => {
@@ -688,6 +717,90 @@ test('dual WhatsApp switch and schedule routing direct orders to primary or seco
     '56950392469',
   );
 });
+
+test('USACH delivery has no surcharge while Metro a convenir adds configurable surcharge', () => {
+  assert.equal(resolveMetroDeliveryFeeClp(null), DEFAULT_METRO_DELIVERY_FEE_CLP);
+  assert.equal(resolveMetroDeliveryFeeClp({ metroDeliveryFeeClp: 2500 }), 2500);
+  assert.equal(calculateDeliveryFeeClp('usach', { metroDeliveryFeeClp: 2500 }), 0);
+  assert.equal(calculateDeliveryFeeClp('metro', { metroDeliveryFeeClp: 2500 }), 2500);
+
+  const bagSummary = calculateBagDiscountSummary(
+    [
+      {
+        productId: 'p1',
+        title: 'Top Asimétrico',
+        sku: 'FIO-TP-001',
+        priceClp: 18990,
+        quantity: 1,
+        maxStock: 5,
+        image: '',
+      },
+    ],
+    0,
+    null,
+  );
+
+  const usachTotals = calculateCheckoutSummary(bagSummary, 'usach', { metroDeliveryFeeClp: 2500 });
+  assert.equal(usachTotals.deliveryFeeClp, 0);
+  assert.equal(usachTotals.totalClp, 18990);
+
+  const metroTotals = calculateCheckoutSummary(bagSummary, 'metro', { metroDeliveryFeeClp: 2500 });
+  assert.equal(metroTotals.deliveryFeeClp, 2500);
+  assert.equal(metroTotals.totalClp, 21490);
+
+  const usachWaMsg = buildWhatsAppOrderMessage(
+    {
+      orderNumber: 'FIO-8801',
+      customerName: 'Sofía Muñoz',
+      customerPhone: '+56 9 5555 4444',
+      items: [{ productId: 'p1', title: 'Top Asimétrico', sku: 'FIO-TP-001', priceClp: 18990, quantity: 1 }],
+      subtotalClp: 18990,
+      discountClp: 0,
+      deliveryType: 'usach',
+      deliveryFeeClp: 0,
+      totalClp: 18990,
+      paymentMethod: 'transferencia',
+      metroStation: USACH_DELIVERY_LABEL,
+      deliveryDate: '2026-12-09',
+      deliveryTime: '14:00 - 15:00',
+      deliveryNotes: '',
+      exactPayment: true,
+      cashBillAmountClp: 0,
+      changeDueClp: 0,
+    },
+    { storeName: 'FioStyle.cl' },
+  );
+  assert.ok(usachWaMsg.includes('U. de Santiago (USACH)'));
+  assert.ok(usachWaMsg.includes('Sin recargo'));
+
+  const metroWaMsg = buildWhatsAppOrderMessage(
+    {
+      orderNumber: 'FIO-8802',
+      customerName: 'Sofía Muñoz',
+      customerPhone: '+56 9 5555 4444',
+      items: [{ productId: 'p1', title: 'Top Asimétrico', sku: 'FIO-TP-001', priceClp: 18990, quantity: 1 }],
+      subtotalClp: 18990,
+      discountClp: 0,
+      deliveryType: 'metro',
+      deliveryFeeClp: 2500,
+      totalClp: 21490,
+      paymentMethod: 'efectivo',
+      metroStation: 'Metro Baquedano',
+      deliveryDate: '2026-12-09',
+      deliveryTime: '17:00 - 18:00',
+      deliveryNotes: '',
+      exactPayment: false,
+      cashBillAmountClp: 30000,
+      changeDueClp: 8510,
+    },
+    { storeName: 'FioStyle.cl' },
+  );
+  assert.ok(metroWaMsg.includes('+$2.500'));
+  assert.ok(metroWaMsg.includes('$21.490'));
+  assert.ok(metroWaMsg.includes('Metro Baquedano'));
+  assert.ok(metroWaMsg.includes('$8.510'));
+});
+
 
 
 

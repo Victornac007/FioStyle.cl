@@ -53,6 +53,7 @@
         "warrantyPolicy": { "type": "string", "maxLength": 6000 },
         "returnsPolicy": { "type": "string", "maxLength": 6000 },
         "metroDeliveryPolicy": { "type": "string", "maxLength": 4000 },
+        "metroDeliveryFeeClp": { "type": "number" },
         "pointsPerThousandClp": { "type": "number" },
         "themeId": { "type": "string", "enum": ["fiostyle-espresso", "compras-premium", "moda-rosa"] },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -126,6 +127,8 @@
         "discountClp": { "type": "number" },
         "totalClp": { "type": "number" },
         "paymentMethod": { "type": "string", "enum": ["transferencia", "efectivo"] },
+        "deliveryType": { "type": "string", "enum": ["usach", "metro"] },
+        "deliveryFeeClp": { "type": "number" },
         "metroStation": { "type": "string", "maxLength": 120 },
         "deliveryDate": { "type": "string", "maxLength": 20 },
         "deliveryTime": { "type": "string", "maxLength": 20 },

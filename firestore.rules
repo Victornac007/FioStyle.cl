@@ -101,7 +101,7 @@ service cloud.firestore {
           'whatsappPrimaryLabel', 'whatsappSecondaryNumber', 'whatsappSecondaryLabel',
           'whatsappRoutingMode', 'whatsappScheduleSecondaryStart', 'whatsappScheduleSecondaryEnd',
           'bankTransferInstructions', 'warrantyPolicy',
-          'returnsPolicy', 'metroDeliveryPolicy',
+          'returnsPolicy', 'metroDeliveryPolicy', 'metroDeliveryFeeClp',
           'pointsPerThousandClp', 'themeId', 'updatedAt'
         ]) &&
         data.storeName is string && data.storeName.size() >= 2 && data.storeName.size() <= 80 &&
@@ -117,6 +117,7 @@ service cloud.firestore {
         data.warrantyPolicy is string && data.warrantyPolicy.size() <= 6000 &&
         data.returnsPolicy is string && data.returnsPolicy.size() <= 6000 &&
         data.metroDeliveryPolicy is string && data.metroDeliveryPolicy.size() <= 4000 &&
+        (!('metroDeliveryFeeClp' in data) || (data.metroDeliveryFeeClp is number && data.metroDeliveryFeeClp >= 0 && data.metroDeliveryFeeClp <= 100000)) &&
         data.pointsPerThousandClp is number && data.pointsPerThousandClp >= 0 && data.pointsPerThousandClp <= 100 &&
         (!('themeId' in data) || (
           data.themeId is string &&
@@ -200,7 +201,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'orderNumber', 'userId', 'customerName', 'customerPhone', 'customerEmail',
           'items', 'subtotalClp', 'discountClp', 'totalClp',
-          'paymentMethod', 'metroStation', 'deliveryDate', 'deliveryTime',
+          'paymentMethod', 'deliveryType', 'deliveryFeeClp', 'metroStation', 'deliveryDate', 'deliveryTime',
           'deliveryNotes', 'exactPayment', 'cashBillAmountClp', 'changeDueClp',
           'status', 'createdAt', 'updatedAt'
         ]) &&
@@ -215,6 +216,8 @@ service cloud.firestore {
         data.discountClp is number && data.discountClp >= 0 && data.discountClp <= 100000000 &&
         data.totalClp is number && data.totalClp >= 0 && data.totalClp <= 100000000 &&
         (data.paymentMethod == 'transferencia' || data.paymentMethod == 'efectivo') &&
+        (!('deliveryType' in data) || (data.deliveryType is string && data.deliveryType in ['usach', 'metro'])) &&
+        (!('deliveryFeeClp' in data) || (data.deliveryFeeClp is number && data.deliveryFeeClp >= 0 && data.deliveryFeeClp <= 1000000)) &&
         data.metroStation is string && data.metroStation.size() <= 120 &&
         data.deliveryDate is string && data.deliveryDate.size() <= 20 &&
         data.deliveryTime is string && data.deliveryTime.size() <= 20 &&
@@ -365,8 +368,10 @@ service cloud.firestore {
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'storeName', 'instagramHandle', 'whatsappNumber',
+          'whatsappPrimaryLabel', 'whatsappSecondaryNumber', 'whatsappSecondaryLabel',
+          'whatsappRoutingMode', 'whatsappScheduleSecondaryStart', 'whatsappScheduleSecondaryEnd',
           'bankTransferInstructions', 'warrantyPolicy',
-          'returnsPolicy', 'metroDeliveryPolicy',
+          'returnsPolicy', 'metroDeliveryPolicy', 'metroDeliveryFeeClp',
           'pointsPerThousandClp', 'themeId', 'updatedAt'
         ]) &&
         isAdmin();

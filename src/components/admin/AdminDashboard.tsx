@@ -41,6 +41,7 @@ import {
   normalizeScheduleTime,
   resolveActiveWhatsAppRoute,
   resolveEffectiveWhatsAppNumber,
+  resolveMetroDeliveryFeeClp,
   SECONDARY_WHATSAPP_NUMBER,
 } from '../../utils/storeLogic';
 import { ClpAmountInput } from '../ClpAmountInput';
@@ -320,6 +321,7 @@ export function AdminDashboard({
           policyForm.whatsappScheduleSecondaryEnd,
           '21:00',
         ),
+        metroDeliveryFeeClp: resolveMetroDeliveryFeeClp(policyForm),
         themeId: resolveStoreTheme(policyForm.themeId || activeTheme),
       };
       const res = await onSaveStoreConfig(normalizedCfg);
@@ -922,9 +924,15 @@ export function AdminDashboard({
                                   {order.paymentMethod === 'efectivo'
                                     ? 'Efectivo'
                                     : 'Transferencia bancaria'}
-                                  {order.metroStation ? ` · ${order.metroStation}` : ''}
+                                  {order.deliveryType === 'usach'
+                                    ? ' · U. de Santiago (Sin recargo $0)'
+                                    : order.deliveryType === 'metro'
+                                      ? ` · Metro a convenir (+${formatClp(order.deliveryFeeClp ?? 0)})${order.metroStation ? ` (${order.metroStation})` : ''}`
+                                      : order.metroStation
+                                        ? ` · ${order.metroStation}`
+                                        : ''}
                                   {order.deliveryDate
-                                    ? ` (${order.deliveryDate}${order.deliveryTime ? ` ${order.deliveryTime}` : ''})`
+                                    ? ` · ${order.deliveryDate}${order.deliveryTime ? ` ${order.deliveryTime}` : ''}`
                                     : ''}
                                 </p>
 
@@ -1856,12 +1864,35 @@ export function AdminDashboard({
             </div>
 
             <div>
-              <label htmlFor="cfg-metro" className="block text-xs font-medium text-ink mb-1.5">
-                Condiciones de entrega en Metro de Santiago
-              </label>
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <label htmlFor="cfg-metro" className="block text-xs font-medium text-ink">
+                  Entregas: U. de Santiago (sin recargo) y Metro a convenir
+                </label>
+              </div>
+              <div className="mb-2.5 p-3 bg-canvas border border-line space-y-1.5">
+                <label htmlFor="cfg-metro-fee" className="block text-[11px] text-muted">
+                  Recargo entrega en Metro a convenir (CLP)
+                </label>
+                <ClpAmountInput
+                  id="cfg-metro-fee"
+                  min={0}
+                  value={resolveMetroDeliveryFeeClp(policyForm)}
+                  onChange={(nextFee) =>
+                    setPolicyForm({
+                      ...policyForm,
+                      metroDeliveryFeeClp: Math.min(100000, Math.max(0, nextFee)),
+                    })
+                  }
+                  placeholder="Ej. 2.000"
+                  className="w-full px-3 py-2 text-xs font-mono tabular-nums bg-card text-ink border border-input"
+                />
+                <p className="text-[11px] text-subtle">
+                  En U. de Santiago (USACH) el recargo siempre es $0.
+                </p>
+              </div>
               <textarea
                 id="cfg-metro"
-                rows={6}
+                rows={4}
                 value={policyForm.metroDeliveryPolicy}
                 onChange={(e) =>
                   setPolicyForm({ ...policyForm, metroDeliveryPolicy: e.target.value })

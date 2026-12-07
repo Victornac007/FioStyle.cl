@@ -49,6 +49,7 @@ import {
   normalizeScheduleTime,
   resolveActiveWhatsAppRoute,
   resolveEffectiveWhatsAppNumber,
+  resolveMetroDeliveryFeeClp,
   SECONDARY_WHATSAPP_NUMBER,
 } from '../utils/storeLogic';
 
@@ -609,6 +610,7 @@ export async function saveStoreConfig(config: StoreConfig): Promise<{ rulesSyncP
   try {
     await setDoc(doc(db, 'store_config', 'main'), {
       ...basePayload,
+      metroDeliveryFeeClp: resolveMetroDeliveryFeeClp(config),
       whatsappPrimaryLabel: clampStr(config.whatsappPrimaryLabel || 'Contacto 1', 60) || 'Contacto 1',
       whatsappSecondaryNumber: secondaryNumber,
       whatsappSecondaryLabel:
@@ -737,39 +739,71 @@ export async function deleteInstagramPost(postId: string): Promise<void> {
 export async function createOrderRecord(order: Omit<Order, 'id' | 'createdAt' | 'updatedAt'>): Promise<string> {
   const orderId = generateSafeId('ord');
   const path = `orders/${orderId}`;
+  const deliveryFeeClp =
+    typeof order.deliveryFeeClp === 'number' ? Math.max(0, Math.round(order.deliveryFeeClp)) : 0;
+  const baseOrderPayload = {
+    orderNumber: order.orderNumber.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32),
+    userId: order.userId,
+    customerName: clampStr(order.customerName, 100),
+    customerPhone: clampStr(order.customerPhone, 30),
+    customerEmail: clampStr(order.customerEmail, 160),
+    items: order.items.slice(0, SCHEMA_LIMITS.ORDER_ITEMS_MAX).map((item) => ({
+      productId: item.productId,
+      title: clampStr(item.title, SCHEMA_LIMITS.PRODUCT_TITLE_MAX),
+      sku: clampStr(item.sku, SCHEMA_LIMITS.PRODUCT_SKU_MAX),
+      priceClp: Math.max(0, Math.round(item.priceClp)),
+      quantity: Math.max(1, Math.round(item.quantity)),
+      ...(item.variantId ? { variantId: clampStr(item.variantId, 80) } : {}),
+      ...(item.variantName ? { variantName: clampStr(item.variantName, 60) } : {}),
+    })),
+    subtotalClp: Math.max(0, Math.round(order.subtotalClp)),
+    discountClp: Math.max(0, Math.round(order.discountClp)),
+    totalClp: Math.max(0, Math.round(order.totalClp)),
+    paymentMethod: order.paymentMethod,
+    metroStation: clampStr(order.metroStation, 120),
+    deliveryDate: clampStr(order.deliveryDate, 20),
+    deliveryTime: clampStr(order.deliveryTime, 20),
+    deliveryNotes: clampStr(order.deliveryNotes, SCHEMA_LIMITS.NOTES_MAX),
+    exactPayment: Boolean(order.exactPayment),
+    cashBillAmountClp: Math.max(0, Math.round(order.cashBillAmountClp)),
+    changeDueClp: Math.max(0, Math.round(order.changeDueClp)),
+    status: 'pendiente' as const,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
   try {
     await setDoc(doc(db, 'orders', orderId), {
-      orderNumber: order.orderNumber.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32),
-      userId: order.userId,
-      customerName: clampStr(order.customerName, 100),
-      customerPhone: clampStr(order.customerPhone, 30),
-      customerEmail: clampStr(order.customerEmail, 160),
-      items: order.items.slice(0, SCHEMA_LIMITS.ORDER_ITEMS_MAX).map((item) => ({
-        productId: item.productId,
-        title: clampStr(item.title, SCHEMA_LIMITS.PRODUCT_TITLE_MAX),
-        sku: clampStr(item.sku, SCHEMA_LIMITS.PRODUCT_SKU_MAX),
-        priceClp: Math.max(0, Math.round(item.priceClp)),
-        quantity: Math.max(1, Math.round(item.quantity)),
-        ...(item.variantId ? { variantId: clampStr(item.variantId, 80) } : {}),
-        ...(item.variantName ? { variantName: clampStr(item.variantName, 60) } : {}),
-      })),
-      subtotalClp: Math.max(0, Math.round(order.subtotalClp)),
-      discountClp: Math.max(0, Math.round(order.discountClp)),
-      totalClp: Math.max(0, Math.round(order.totalClp)),
-      paymentMethod: order.paymentMethod,
-      metroStation: clampStr(order.metroStation, 120),
-      deliveryDate: clampStr(order.deliveryDate, 20),
-      deliveryTime: clampStr(order.deliveryTime, 20),
-      deliveryNotes: clampStr(order.deliveryNotes, SCHEMA_LIMITS.NOTES_MAX),
-      exactPayment: Boolean(order.exactPayment),
-      cashBillAmountClp: Math.max(0, Math.round(order.cashBillAmountClp)),
-      changeDueClp: Math.max(0, Math.round(order.changeDueClp)),
-      status: 'pendiente',
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
+      ...baseOrderPayload,
+      ...(order.deliveryType ? { deliveryType: order.deliveryType } : {}),
+      ...(typeof order.deliveryFeeClp === 'number' ? { deliveryFeeClp } : {}),
     });
     return orderId;
   } catch (error) {
+    const code =
+      typeof error === 'object' && error !== null && 'code' in error
+        ? String((error as { code?: unknown }).code)
+        : '';
+    if (code === 'permission-denied') {
+      try {
+        const deliveryTag =
+          order.deliveryType === 'usach'
+            ? 'Entrega U. de Santiago (Sin recargo)'
+            : order.deliveryType === 'metro'
+              ? `Metro a convenir (recargo +$${deliveryFeeClp})`
+              : '';
+        await setDoc(doc(db, 'orders', orderId), {
+          ...baseOrderPayload,
+          deliveryNotes: clampStr(
+            [order.deliveryNotes, deliveryTag].filter(Boolean).join(' · '),
+            SCHEMA_LIMITS.NOTES_MAX,
+          ),
+        });
+        return orderId;
+      } catch (fallbackErr) {
+        handleFirestoreError(fallbackErr, OperationType.CREATE, path);
+      }
+    }
     handleFirestoreError(error, OperationType.CREATE, path);
   }
 }

@@ -4,6 +4,7 @@ import {
   type CatalogViewMode,
   type CheckoutFormInput,
   type CheckoutValidationResult,
+  type DeliveryType,
   type FinanceEntry,
   type FinancialSummary,
   type Order,
@@ -100,6 +101,26 @@ export function calculateChangeDue(
   return { changeDueClp: Math.round(cashBillAmountClp - totalClp), error: null };
 }
 
+export const DEFAULT_METRO_DELIVERY_FEE_CLP = 2000;
+export const USACH_DELIVERY_LABEL = 'U. de Santiago (USACH)';
+
+export function resolveMetroDeliveryFeeClp(
+  config?: Pick<StoreConfig, 'metroDeliveryFeeClp'> | null,
+): number {
+  const raw = config?.metroDeliveryFeeClp;
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) {
+    return DEFAULT_METRO_DELIVERY_FEE_CLP;
+  }
+  return Math.min(100000, Math.max(0, Math.round(raw)));
+}
+
+export function calculateDeliveryFeeClp(
+  deliveryType: DeliveryType,
+  config?: Pick<StoreConfig, 'metroDeliveryFeeClp'> | null,
+): number {
+  return deliveryType === 'metro' ? resolveMetroDeliveryFeeClp(config) : 0;
+}
+
 export function validateCheckoutForm(
   input: CheckoutFormInput,
   totalClp: number,
@@ -120,8 +141,8 @@ export function validateCheckoutForm(
     errors.customerPhone = 'Ingresa un teléfono de contacto válido (ej. +56 9 1234 5678).';
   }
 
-  if (!input.metroStation.trim()) {
-    errors.metroStation = 'Indica la estación de Metro o punto cercano para la entrega.';
+  if (input.deliveryType === 'metro' && !input.metroStation.trim()) {
+    errors.metroStation = 'Indica la estación de Metro a convenir para la entrega.';
   }
   if (!input.deliveryDate.trim()) {
     errors.deliveryDate = 'Selecciona la fecha de entrega programada.';
@@ -157,6 +178,8 @@ export function buildWhatsAppOrderMessage(
     | 'items'
     | 'subtotalClp'
     | 'discountClp'
+    | 'deliveryType'
+    | 'deliveryFeeClp'
     | 'totalClp'
     | 'paymentMethod'
     | 'metroStation'
@@ -169,6 +192,7 @@ export function buildWhatsAppOrderMessage(
   >,
   storeConfig: Pick<StoreConfig, 'storeName'>,
 ): string {
+  const deliveryFee = Math.max(0, Math.round(order.deliveryFeeClp ?? 0));
   const lines: string[] = [
     `Hola ${storeConfig.storeName}, quiero confirmar mi pedido *#${order.orderNumber}*:`,
     '',
@@ -183,6 +207,12 @@ export function buildWhatsAppOrderMessage(
 
   if (order.discountClp > 0) {
     lines.push(`Descuento Club: -${formatClp(order.discountClp)}`);
+  }
+
+  if (order.deliveryType === 'usach') {
+    lines.push('Entrega en U. de Santiago (USACH): Sin recargo ($0)');
+  } else if (deliveryFee > 0) {
+    lines.push(`Recargo entrega en Metro a convenir: +${formatClp(deliveryFee)}`);
   }
 
   lines.push(`*Total a pagar: ${formatClp(order.totalClp)}*`);
@@ -203,9 +233,19 @@ export function buildWhatsAppOrderMessage(
     }
   }
 
-  if (order.metroStation.trim()) {
+  if (order.deliveryType === 'usach') {
+    lines.push(`*Modalidad de entrega:* ${USACH_DELIVERY_LABEL} (Sin recargo)`);
+  } else if (order.deliveryType === 'metro') {
+    lines.push(
+      `*Modalidad de entrega:* Metro a convenir (${deliveryFee > 0 ? `recargo +${formatClp(deliveryFee)}` : 'con recargo adicional'})`,
+    );
+    if (order.metroStation.trim()) {
+      lines.push(`*Estación de Metro:* ${order.metroStation.trim()}`);
+    }
+  } else if (order.metroStation.trim()) {
     lines.push(`*Entrega (Metro cercano):* ${order.metroStation.trim()}`);
   }
+
   if (order.deliveryDate.trim()) {
     lines.push(`*Fecha programada:* ${order.deliveryDate.trim()}`);
   }
@@ -883,3 +923,31 @@ export function calculateBagDiscountSummary(
   };
 }
 
+export function calculateCheckoutSummary(
+  bagSummary: {
+    itemCount: number;
+    subtotalClp: number;
+    tierDiscountClp: number;
+    redemptionDiscountClp: number;
+    discountClp: number;
+    totalClp: number;
+  },
+  deliveryType: DeliveryType,
+  config?: Pick<StoreConfig, 'metroDeliveryFeeClp'> | null,
+): {
+  itemCount: number;
+  subtotalClp: number;
+  tierDiscountClp: number;
+  redemptionDiscountClp: number;
+  discountClp: number;
+  deliveryFeeClp: number;
+  totalClp: number;
+} {
+  const deliveryFeeClp =
+    bagSummary.subtotalClp > 0 ? calculateDeliveryFeeClp(deliveryType, config) : 0;
+  return {
+    ...bagSummary,
+    deliveryFeeClp,
+    totalClp: bagSummary.totalClp + deliveryFeeClp,
+  };
+}

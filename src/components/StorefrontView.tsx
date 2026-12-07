@@ -29,6 +29,7 @@ import {
   getEffectiveProductStock,
   getHeroSlotPair,
   resolveCatalogViewMode,
+  resolveMetroDeliveryFeeClp,
   resolveSelectedVariant,
 } from '../utils/storeLogic';
 import { SafeImage } from './SafeImage';
@@ -212,8 +213,8 @@ export function StorefrontView({
                 className="text-base text-muted leading-relaxed max-w-md"
               >
                 Tops drapeados, blusas estructuradas y vestidos de corte limpio en tonos crema,
-                mantequilla y marino. Compra directo por WhatsApp con transferencia o entrega
-                coordinada en estaciones de Metro de Santiago.
+                mantequilla y marino. Compra directo por WhatsApp con retiro sin recargo en U. de
+                Santiago o entrega en Metro a convenir.
               </motion.p>
             </div>
 
@@ -268,7 +269,9 @@ export function StorefrontView({
               >
                 <span className="whitespace-nowrap">Pago por WhatsApp</span>
                 <span aria-hidden="true">·</span>
-                <span className="whitespace-nowrap">Metro Stgo. L1–L6</span>
+                <span className="whitespace-nowrap">U. de Santiago sin recargo</span>
+                <span aria-hidden="true">·</span>
+                <span className="whitespace-nowrap">Metro a convenir</span>
                 <span aria-hidden="true">·</span>
                 <span className="whitespace-nowrap">Garantía 6 meses</span>
               </motion.div>
@@ -1006,8 +1009,19 @@ export function StorefrontView({
             </div>
             <div className="space-y-3">
               <h3 className="text-sm font-semibold text-ink">
-                03. Entregas en Metro de Santiago
+                03. Entregas en U. de Santiago y Metro
               </h3>
+              <div className="text-xs text-ink-secondary bg-card border border-line p-3 space-y-1">
+                <p>
+                  <strong className="text-ink">U. de Santiago (USACH):</strong> Sin recargo ($0)
+                </p>
+                <p>
+                  <strong className="text-ink">Metro a convenir:</strong> Recargo adicional{' '}
+                  <span className="font-mono">
+                    +{formatClp(resolveMetroDeliveryFeeClp(storeConfig))}
+                  </span>
+                </p>
+              </div>
               <p className="text-sm text-muted leading-relaxed whitespace-pre-line">
                 {storeConfig.metroDeliveryPolicy}
               </p>

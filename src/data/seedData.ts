@@ -39,7 +39,8 @@ export const DEFAULT_STORE_CONFIG: StoreConfig = {
   returnsPolicy:
     'Aceptamos cambios de talla o prenda durante los primeros 15 días corridos desde la recepción (30 días para socias nivel Embajadora). La prenda debe encontrarse sin uso, limpia, sin aromas y con su empaque original. Los reembolsos por transferencia se procesan en máximo 48 horas hábiles.',
   metroDeliveryPolicy:
-    'Realizamos entregas presenciales seguras en estaciones de Metro de Santiago (Líneas 1 a 6) de lunes a sábado entre 10:00 y 20:30 hrs. Si pagas en efectivo, indícanos la estación, el horario y si llevas el monto exacto o necesitas vuelto para llevarlo preparado.',
+    'Ofrecemos dos modalidades de entrega: sin recargo en Universidad de Santiago (USACH), donde mantenemos nuestro stock, o entrega en estación de Metro a convenir (Líneas 1 a 6) de lunes a sábado entre 10:00 y 20:30 hrs con recargo adicional. Si pagas en efectivo, indícanos si llevas el monto exacto o necesitas vuelto.',
+  metroDeliveryFeeClp: 2000,
   pointsPerThousandClp: 1,
   themeId: 'fiostyle-espresso',
 };

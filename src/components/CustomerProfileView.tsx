@@ -594,8 +594,14 @@ export function CustomerProfileView({
                             {order.paymentMethod === 'efectivo'
                               ? 'Pago en efectivo'
                               : 'Transferencia bancaria'}
-                            {order.metroStation ? ` · ${order.metroStation}` : ''}
-                            {order.deliveryDate ? ` (${order.deliveryDate} ${order.deliveryTime})` : ''}
+                            {order.deliveryType === 'usach'
+                              ? ' · U. de Santiago (Sin recargo)'
+                              : order.deliveryType === 'metro'
+                                ? ` · Metro a convenir (+${formatClp(order.deliveryFeeClp ?? 0)})${order.metroStation ? ` (${order.metroStation})` : ''}`
+                                : order.metroStation
+                                  ? ` · ${order.metroStation}`
+                                  : ''}
+                            {order.deliveryDate ? ` · ${order.deliveryDate} ${order.deliveryTime}` : ''}
                           </p>
                         </div>
 

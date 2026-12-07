@@ -419,8 +419,15 @@ export function AuthAccountModal({
                                 </p>
                                 <p className="text-muted mt-0.5">
                                   {ord.paymentMethod === 'efectivo'
-                                    ? `Efectivo · ${ord.metroStation}`
+                                    ? 'Efectivo'
                                     : 'Transferencia bancaria'}
+                                  {ord.deliveryType === 'usach'
+                                    ? ' · U. de Santiago (Sin recargo)'
+                                    : ord.deliveryType === 'metro'
+                                      ? ` · Metro a convenir (+${formatClp(ord.deliveryFeeClp ?? 0)})${ord.metroStation ? ` · ${ord.metroStation}` : ''}`
+                                      : ord.metroStation
+                                        ? ` · ${ord.metroStation}`
+                                        : ''}
                                 </p>
                               </div>
                               <span className="font-mono font-medium text-ink tabular-nums">

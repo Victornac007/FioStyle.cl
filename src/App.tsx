@@ -60,6 +60,7 @@ import {
 } from './services/storeService';
 import type {
   CartItem,
+  DeliveryType,
   FinanceEntry,
   InstagramPost,
   Order,
@@ -83,14 +84,17 @@ import {
 } from './data/themes';
 import {
   calculateBagDiscountSummary,
+  calculateCheckoutSummary,
   formatChileanWhatsAppDigits,
   generateSafeId,
   getCartItemKey,
   getCustomerTier,
   getWelcomeDiscountTier,
   resolveEffectiveWhatsAppNumber,
+  resolveMetroDeliveryFeeClp,
   resolveSelectedVariant,
   SECONDARY_WHATSAPP_NUMBER,
+  USACH_DELIVERY_LABEL,
 } from './utils/storeLogic';
 
 interface BagSessionMeta {
@@ -104,6 +108,7 @@ interface CheckoutBagDraft {
   customerPhone: string;
   customerEmail: string;
   paymentMethod: PaymentMethod;
+  deliveryType: DeliveryType;
   metroStation: string;
 }
 
@@ -198,6 +203,7 @@ function StoreApp() {
     customerPhone: '',
     customerEmail: '',
     paymentMethod: 'transferencia',
+    deliveryType: 'usach',
     metroStation: '',
   });
   const lastSyncedBagSigRef = useRef<string>('');
@@ -235,6 +241,7 @@ function StoreApp() {
         base.whatsappScheduleSecondaryStart || DEFAULT_STORE_CONFIG.whatsappScheduleSecondaryStart,
       whatsappScheduleSecondaryEnd:
         base.whatsappScheduleSecondaryEnd || DEFAULT_STORE_CONFIG.whatsappScheduleSecondaryEnd,
+      metroDeliveryFeeClp: resolveMetroDeliveryFeeClp(base),
     };
   }, [optimisticConfig, cloudConfig]);
   const rewards = cloudRewards.length > 0 ? cloudRewards : SEED_REWARDS;
@@ -519,7 +526,8 @@ function StoreApp() {
     if (cartItems.length === 0 && !bagSession.syncedInCloud) return;
 
     const discountPct = userProfile && customerTier ? customerTier.discountPercent : 0;
-    const totals = calculateBagDiscountSummary(cartItems, discountPct, activeRedemption);
+    const baseTotals = calculateBagDiscountSummary(cartItems, discountPct, activeRedemption);
+    const totals = calculateCheckoutSummary(baseTotals, checkoutDraft.deliveryType, storeConfig);
     const effectiveUserId = firebaseUser?.uid || 'guest';
     const hasAccount = Boolean(userProfile);
     const effectiveName = (
@@ -535,11 +543,14 @@ function StoreApp() {
       firebaseUser?.email ||
       ''
     ).trim();
-    const effectiveMetro = (
-      checkoutDraft.metroStation ||
-      userProfile?.preferredMetroStation ||
-      ''
-    ).trim();
+    const effectiveMetro =
+      checkoutDraft.deliveryType === 'usach'
+        ? USACH_DELIVERY_LABEL
+        : (
+            checkoutDraft.metroStation ||
+            userProfile?.preferredMetroStation ||
+            ''
+          ).trim();
 
     const payload: Omit<ShoppingBagRecord, 'id' | 'createdAt' | 'updatedAt'> = {
       sessionToken: bagSession.sessionToken,
@@ -609,6 +620,7 @@ function StoreApp() {
     customerTier,
     activeRedemption,
     checkoutDraft,
+    storeConfig,
   ]);
 
   const handleCheckoutDraftChange = useCallback((draft: CheckoutBagDraft) => {
@@ -618,6 +630,7 @@ function StoreApp() {
         prev.customerPhone === draft.customerPhone &&
         prev.customerEmail === draft.customerEmail &&
         prev.paymentMethod === draft.paymentMethod &&
+        prev.deliveryType === draft.deliveryType &&
         prev.metroStation === draft.metroStation
       ) {
         return prev;

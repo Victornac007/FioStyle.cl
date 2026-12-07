@@ -322,13 +322,16 @@ export function CameraProductForm({
               </>
             )}
 
-            <label className="inline-flex items-center gap-2 px-4 py-2.5 border border-input text-xs font-medium text-ink hover:bg-canvas cursor-pointer">
+            <label
+              data-testid="upload-gallery-photo-label"
+              className="inline-flex items-center gap-2 px-4 py-2.5 border border-input text-xs font-medium text-ink hover:bg-canvas cursor-pointer"
+            >
               <Upload className="w-4 h-4" />
-              <span>Subir foto</span>
+              <span>Subir foto de galería</span>
               <input
+                data-testid="upload-gallery-photo-input"
                 type="file"
                 accept="image/*"
-                capture="environment"
                 multiple
                 onChange={handleFileUpload}
                 className="hidden"

@@ -74,6 +74,8 @@ export interface ProductCost {
 
 export type WhatsAppRoutingMode = 'manual_primary' | 'manual_secondary' | 'schedule';
 
+export type DeliveryType = 'usach' | 'metro';
+
 export interface StoreConfig {
   storeName: string;
   instagramHandle: string;
@@ -88,6 +90,7 @@ export interface StoreConfig {
   warrantyPolicy: string;
   returnsPolicy: string;
   metroDeliveryPolicy: string;
+  metroDeliveryFeeClp?: number;
   pointsPerThousandClp: number;
   themeId?: StoreThemeId;
   updatedAt?: unknown;
@@ -186,6 +189,8 @@ export interface Order {
   discountClp: number;
   totalClp: number;
   paymentMethod: PaymentMethod;
+  deliveryType?: DeliveryType;
+  deliveryFeeClp?: number;
   metroStation: string;
   deliveryDate: string;
   deliveryTime: string;
@@ -241,6 +246,7 @@ export interface CheckoutFormInput {
   customerPhone: string;
   customerEmail: string;
   paymentMethod: PaymentMethod;
+  deliveryType: DeliveryType;
   metroStation: string;
   deliveryDate: string;
   deliveryTime: string;

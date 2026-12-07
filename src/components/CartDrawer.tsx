@@ -18,6 +18,7 @@ import { DELIVERY_TIME_SLOTS } from '../data/metroSantiago';
 import type {
   CartItem,
   CheckoutFormInput,
+  DeliveryType,
   Order,
   PaymentMethod,
   RewardBenefit,
@@ -31,10 +32,13 @@ import {
   calculateBagDiscountSummary,
   calculateCartTotals,
   calculateChangeDue,
+  calculateCheckoutSummary,
   formatClp,
   generateOrderNumber,
   getCartItemKey,
   resolveActiveWhatsAppRoute,
+  resolveMetroDeliveryFeeClp,
+  USACH_DELIVERY_LABEL,
   validateCheckoutForm,
 } from '../utils/storeLogic';
 import { ClpAmountInput } from './ClpAmountInput';
@@ -62,6 +66,7 @@ interface CartDrawerProps {
     customerPhone: string;
     customerEmail: string;
     paymentMethod: PaymentMethod;
+    deliveryType: DeliveryType;
     metroStation: string;
   }) => void;
   onPersistOrder: (
@@ -108,6 +113,8 @@ export function CartDrawer({
     whatsappMessage: string;
     totalClp: number;
     paymentMethod: 'transferencia' | 'efectivo';
+    deliveryType: DeliveryType;
+    deliveryFeeClp: number;
     metroStation: string;
     deliveryDate: string;
     deliveryTime: string;
@@ -120,6 +127,7 @@ export function CartDrawer({
     customerPhone: '',
     customerEmail: '',
     paymentMethod: 'transferencia',
+    deliveryType: 'usach',
     metroStation: '',
     deliveryDate: getDefaultDeliveryDate(),
     deliveryTime: '17:00 - 18:00',
@@ -146,7 +154,9 @@ export function CartDrawer({
       customerPhone: form.customerPhone,
       customerEmail: form.customerEmail,
       paymentMethod: form.paymentMethod,
-      metroStation: form.metroStation,
+      deliveryType: form.deliveryType,
+      metroStation:
+        form.deliveryType === 'usach' ? USACH_DELIVERY_LABEL : form.metroStation,
     });
   }, [
     onDraftChange,
@@ -154,6 +164,7 @@ export function CartDrawer({
     form.customerPhone,
     form.customerEmail,
     form.paymentMethod,
+    form.deliveryType,
     form.metroStation,
   ]);
 
@@ -167,18 +178,24 @@ export function CartDrawer({
       ) ?? null,
     [availableRedemptions, selectedRedemptionId],
   );
+  const metroDeliveryFeeClp = resolveMetroDeliveryFeeClp(storeConfig);
   const totals = useMemo(
     () => calculateBagDiscountSummary(items, discountPercent, activeRedemption),
     [items, discountPercent, activeRedemption],
   );
+  const checkoutTotals = useMemo(
+    () => calculateCheckoutSummary(totals, form.deliveryType, storeConfig),
+    [totals, form.deliveryType, storeConfig],
+  );
+  const effectiveTotalClp = step === 'checkout' ? checkoutTotals.totalClp : totals.totalClp;
   const welcomeDiscountPreview = useMemo(
     () => calculateCartTotals(items, welcomeTier.discountPercent, 0),
     [items, welcomeTier.discountPercent],
   );
 
   const liveChange = useMemo(
-    () => calculateChangeDue(totals.totalClp, form.exactPayment, form.cashBillAmountClp),
-    [totals.totalClp, form.exactPayment, form.cashBillAmountClp],
+    () => calculateChangeDue(effectiveTotalClp, form.exactPayment, form.cashBillAmountClp),
+    [effectiveTotalClp, form.exactPayment, form.cashBillAmountClp],
   );
 
   const handleClose = () => {
@@ -191,7 +208,11 @@ export function CartDrawer({
 
   const handleConfirmCheckout = async (e: React.FormEvent) => {
     e.preventDefault();
-    const validation = validateCheckoutForm(form, totals.totalClp, totals.itemCount);
+    const validation = validateCheckoutForm(
+      form,
+      checkoutTotals.totalClp,
+      checkoutTotals.itemCount,
+    );
     if (!validation.valid) {
       setFormErrors(validation.errors as Record<string, string>);
       return;
@@ -205,6 +226,8 @@ export function CartDrawer({
       ? `Cupón canjeado: ${activeRedemption.code} (${activeRedemption.rewardTitle})`
       : '';
     const mergedDeliveryNotes = [form.deliveryNotes.trim(), promoNote].filter(Boolean).join(' · ');
+    const resolvedMetroStation =
+      form.deliveryType === 'usach' ? USACH_DELIVERY_LABEL : form.metroStation.trim();
 
     const orderPayload: Omit<Order, 'id' | 'createdAt' | 'updatedAt'> = {
       orderNumber,
@@ -221,11 +244,13 @@ export function CartDrawer({
         priceClp: item.priceClp,
         quantity: item.quantity,
       })),
-      subtotalClp: totals.subtotalClp,
-      discountClp: totals.discountClp,
-      totalClp: totals.totalClp,
+      subtotalClp: checkoutTotals.subtotalClp,
+      discountClp: checkoutTotals.discountClp,
+      deliveryType: form.deliveryType,
+      deliveryFeeClp: checkoutTotals.deliveryFeeClp,
+      totalClp: checkoutTotals.totalClp,
       paymentMethod: form.paymentMethod,
-      metroStation: form.metroStation.trim(),
+      metroStation: resolvedMetroStation,
       deliveryDate: form.deliveryDate,
       deliveryTime: form.deliveryTime,
       deliveryNotes: mergedDeliveryNotes.slice(0, 300),
@@ -249,7 +274,9 @@ export function CartDrawer({
         whatsappMessage,
         totalClp: orderPayload.totalClp,
         paymentMethod: orderPayload.paymentMethod,
-        metroStation: orderPayload.metroStation,
+        deliveryType: form.deliveryType,
+        deliveryFeeClp: checkoutTotals.deliveryFeeClp,
+        metroStation: resolvedMetroStation,
         deliveryDate: orderPayload.deliveryDate,
         deliveryTime: orderPayload.deliveryTime,
         exactPayment: orderPayload.exactPayment,
@@ -690,7 +717,7 @@ export function CartDrawer({
                                 });
                                 clearFieldError('cashBillAmountClp');
                               }}
-                              placeholder={`Ej. ${formatClp(Math.ceil(totals.totalClp / 10000) * 10000).replace('$', '')}`}
+                              placeholder={`Ej. ${formatClp(Math.ceil(effectiveTotalClp / 10000) * 10000).replace('$', '')}`}
                               className="w-full px-3.5 py-2.5 text-sm font-mono tabular-nums bg-card text-ink placeholder:text-subtle border border-input focus:outline-none focus:border-primary"
                             />
                             {formErrors.cashBillAmountClp ? (
@@ -710,39 +737,125 @@ export function CartDrawer({
                     )}
                   </div>
 
-                  {/* Delivery Details near Metro (Transfer & Cash) */}
+                  {/* Delivery Options: U. de Santiago (Sin recargo) vs Metro a convenir (Con recargo) */}
                   <div className="border-t border-line-soft pt-5 space-y-4">
                     <div>
                       <h3 className="text-xs font-semibold text-ink">
-                        Coordinar entrega (cerca de estación de Metro)
+                        Modalidad de entrega
                       </h3>
                       <p className="text-[11px] text-muted mt-0.5">
                         Aplica tanto para pago por transferencia como en efectivo.
                       </p>
                     </div>
 
-                    <div>
-                      <label
-                        htmlFor="checkout-metro"
-                        className="block text-xs text-muted mb-1"
-                      >
-                        Estación de Metro o punto cercano
-                      </label>
-                      <input
-                        id="checkout-metro"
-                        type="text"
-                        value={form.metroStation}
-                        onChange={(e) => {
-                          setForm({ ...form, metroStation: e.target.value });
+                    <div
+                      role="radiogroup"
+                      aria-label="Modalidad de entrega"
+                      className="grid grid-cols-1 sm:grid-cols-2 gap-2.5"
+                    >
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={form.deliveryType === 'usach'}
+                        data-testid="delivery-option-usach"
+                        onClick={() => {
+                          setForm({ ...form, deliveryType: 'usach' });
                           clearFieldError('metroStation');
                         }}
-                        placeholder="Ej. Metro Los Leones, salida Nueva Providencia"
-                        className="w-full px-3.5 py-2.5 text-sm bg-card text-ink placeholder:text-subtle border border-input focus:outline-none focus:border-primary"
-                      />
-                      {formErrors.metroStation && (
-                        <p className="text-xs text-error mt-1">{formErrors.metroStation}</p>
-                      )}
+                        className={`p-3.5 text-left border transition-colors cursor-pointer flex flex-col justify-between gap-2 ${
+                          form.deliveryType === 'usach'
+                            ? 'bg-primary text-on-primary border-primary'
+                            : 'bg-card text-ink border-input hover:border-primary'
+                        }`}
+                      >
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center justify-between gap-1.5">
+                            <span className="text-xs font-semibold">U. de Santiago (USACH)</span>
+                            <span
+                              className={`font-mono text-[11px] font-semibold tabular-nums whitespace-nowrap ${
+                                form.deliveryType === 'usach' ? 'text-on-primary' : 'text-success'
+                              }`}
+                            >
+                              Sin recargo ($0)
+                            </span>
+                          </div>
+                          <p
+                            className={`text-[11px] leading-snug ${
+                              form.deliveryType === 'usach' ? 'text-on-primary/85' : 'text-muted'
+                            }`}
+                          >
+                            Punto donde tenemos tus prendas. Sin costo adicional.
+                          </p>
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={form.deliveryType === 'metro'}
+                        data-testid="delivery-option-metro"
+                        onClick={() => setForm({ ...form, deliveryType: 'metro' })}
+                        className={`p-3.5 text-left border transition-colors cursor-pointer flex flex-col justify-between gap-2 ${
+                          form.deliveryType === 'metro'
+                            ? 'bg-primary text-on-primary border-primary'
+                            : 'bg-card text-ink border-input hover:border-primary'
+                        }`}
+                      >
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center justify-between gap-1.5">
+                            <span className="text-xs font-semibold">Metro a convenir</span>
+                            <span
+                              className={`font-mono text-[11px] font-semibold tabular-nums whitespace-nowrap ${
+                                form.deliveryType === 'metro' ? 'text-on-primary' : 'text-accent-ink'
+                              }`}
+                            >
+                              +{formatClp(metroDeliveryFeeClp)}
+                            </span>
+                          </div>
+                          <p
+                            className={`text-[11px] leading-snug ${
+                              form.deliveryType === 'metro' ? 'text-on-primary/85' : 'text-muted'
+                            }`}
+                          >
+                            Entrega en estación de Metro con recargo adicional.
+                          </p>
+                        </div>
+                      </button>
                     </div>
+
+                    {form.deliveryType === 'usach' ? (
+                      <div className="p-3.5 bg-canvas border border-line text-xs text-ink-secondary leading-relaxed">
+                        <p className="font-semibold text-ink">
+                          Retiro en {USACH_DELIVERY_LABEL} · Sin recargo ($0)
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-muted">
+                          Coordinaremos el punto exacto dentro o en acceso U. de Santiago por WhatsApp.
+                        </p>
+                      </div>
+                    ) : (
+                      <div>
+                        <label
+                          htmlFor="checkout-metro"
+                          className="block text-xs text-muted mb-1"
+                        >
+                          Estación de Metro a convenir (recargo +{formatClp(metroDeliveryFeeClp)})
+                        </label>
+                        <input
+                          id="checkout-metro"
+                          type="text"
+                          value={form.metroStation}
+                          onChange={(e) => {
+                            setForm({ ...form, metroStation: e.target.value });
+                            clearFieldError('metroStation');
+                          }}
+                          placeholder="Ej. Metro Los Leones, Baquedano o Ñuñoa"
+                          className="w-full px-3.5 py-2.5 text-sm bg-card text-ink placeholder:text-subtle border border-input focus:outline-none focus:border-primary"
+                        />
+                        {formErrors.metroStation && (
+                          <p className="text-xs text-error mt-1">{formErrors.metroStation}</p>
+                        )}
+                      </div>
+                    )}
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
@@ -845,14 +958,14 @@ export function CartDrawer({
                           : 'Efectivo'}
                       </span>
                     </div>
-                    {confirmedOrder.metroStation && (
-                      <div className="flex justify-between gap-4">
-                        <span className="shrink-0">Entrega (Metro cercano)</span>
-                        <span className="font-medium text-ink text-right">
-                          {confirmedOrder.metroStation}
-                        </span>
-                      </div>
-                    )}
+                    <div className="flex justify-between gap-4">
+                      <span className="shrink-0">Entrega</span>
+                      <span className="font-medium text-ink text-right">
+                        {confirmedOrder.deliveryType === 'usach'
+                          ? `${USACH_DELIVERY_LABEL} · Sin recargo ($0)`
+                          : `Metro a convenir (+${formatClp(confirmedOrder.deliveryFeeClp)})${confirmedOrder.metroStation ? ` · ${confirmedOrder.metroStation}` : ''}`}
+                      </span>
+                    </div>
                     {confirmedOrder.deliveryDate && (
                       <div className="flex justify-between">
                         <span>Fecha y horario</span>
@@ -930,9 +1043,32 @@ export function CartDrawer({
                       </span>
                     </div>
                   )}
+                  {step === 'checkout' ? (
+                    <div className="flex justify-between text-muted">
+                      <span>
+                        {form.deliveryType === 'usach'
+                          ? 'Entrega en U. de Santiago (USACH)'
+                          : 'Recargo entrega en Metro a convenir'}
+                      </span>
+                      <span className="font-mono tabular-nums">
+                        {checkoutTotals.deliveryFeeClp > 0
+                          ? `+${formatClp(checkoutTotals.deliveryFeeClp)}`
+                          : 'Sin recargo ($0)'}
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="flex justify-between text-xs text-muted">
+                      <span>Entrega</span>
+                      <span>
+                        USACH sin recargo · Metro +{formatClp(metroDeliveryFeeClp)}
+                      </span>
+                    </div>
+                  )}
                   <div className="flex justify-between text-base font-semibold text-ink pt-1 border-t border-line">
                     <span>Total</span>
-                    <span className="font-mono tabular-nums">{formatClp(totals.totalClp)}</span>
+                    <span data-testid="cart-total-amount" className="font-mono tabular-nums">
+                      {formatClp(effectiveTotalClp)}
+                    </span>
                   </div>
                 </div>
 
@@ -948,7 +1084,7 @@ export function CartDrawer({
                       <span>Comprar por WhatsApp</span>
                     </button>
                     <p className="text-[11px] text-center text-muted">
-                      Primero te pediremos tu medio de pago y punto de entrega.
+                      En el siguiente paso eliges medio de pago y entrega (USACH sin recargo o Metro a convenir).
                     </p>
                   </div>
                 ) : (
