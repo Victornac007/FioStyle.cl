@@ -350,7 +350,7 @@ export function StorefrontView({
             </motion.div>
 
             <div className="col-span-5 grid grid-rows-[minmax(0,1fr)_minmax(0,1fr)] gap-3 h-full min-h-0">
-              {activeTheme === 'fiostyle-espresso' ? (
+              {activeTheme === 'fiostyle-espresso' || activeTheme === 'azul-marino' ? (
                 <motion.div
                   initial={{ opacity: 0, y: 20 }}
                   animate={{ opacity: 1, y: 0 }}

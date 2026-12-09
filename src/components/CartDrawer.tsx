@@ -75,7 +75,7 @@ interface CartDrawerProps {
   onPersistOrder: (
     orderPayload: Omit<Order, 'id' | 'createdAt' | 'updatedAt'>,
     usedRedemptionId?: string | null,
-  ) => Promise<void>;
+  ) => Promise<{ persistedInCloud: boolean } | void>;
   onPromptSignIn: () => void;
 }
 
@@ -266,7 +266,12 @@ export function CartDrawer({
     };
 
     try {
-      await onPersistOrder(orderPayload, activeRedemption?.id ?? null);
+      try {
+        await onPersistOrder(orderPayload, activeRedemption?.id ?? null);
+      } catch {
+        // Cloud persistence failed (e.g. outdated Firestore rules for guests or offline network).
+        // Never block the customer from completing their WhatsApp purchase.
+      }
 
       const activeRoute = resolveActiveWhatsAppRoute(storeConfig);
       const whatsappMessage = buildWhatsAppOrderMessage(orderPayload, storeConfig);
@@ -293,10 +298,6 @@ export function CartDrawer({
 
       // Launch native WhatsApp app directly on mobile or wa.me in a new tab on desktop
       launchWhatsAppChat({ appUrl: whatsappAppUrl, webUrl: whatsappUrl });
-    } catch {
-      setFormErrors({
-        cart: 'No se pudo registrar el pedido en este momento. Intenta nuevamente.',
-      });
     } finally {
       setSubmitting(false);
     }
@@ -399,12 +400,12 @@ export function CartDrawer({
                             <Award className="w-4 h-4 text-accent-ink shrink-0 mt-0.5" />
                             <div className="space-y-1">
                               <p className="text-xs font-semibold text-ink">
-                                ¡Obtén {welcomeTier.discountPercent}% de descuento directo en tu bolsa!
+                                Inicia sesión para canjear puntos, recompensas y {welcomeTier.discountPercent}% dto.
                               </p>
                               <p className="text-xs text-ink-secondary leading-relaxed">
                                 {needsRegistration
-                                  ? `Completa tu perfil ahora y ahorra ${formatClp(welcomeDiscountPreview.discountClp)} directo antes de pedir.`
-                                  : `Crea tu perfil en segundos con Google, recibe 50 puntos y ahorra ${formatClp(welcomeDiscountPreview.discountClp)} ahora mismo antes de pedir.`}
+                                  ? `Completa tu perfil ahora para acumular puntos, canjear recompensas y ahorrar ${formatClp(welcomeDiscountPreview.discountClp)} en tu bolsa.`
+                                  : `Inicia sesión en segundos con Google, recibe 50 puntos de bienvenida para canjear recompensas y ahorra ${formatClp(welcomeDiscountPreview.discountClp)} ahora mismo.`}
                               </p>
                             </div>
                           </div>
@@ -415,7 +416,7 @@ export function CartDrawer({
                           >
                             {needsRegistration
                               ? `Completar perfil y aplicar ${welcomeTier.discountPercent}% dto.`
-                              : `Crear cuenta y aplicar ${welcomeTier.discountPercent}% dto.`}
+                              : `Iniciar sesión y aplicar ${welcomeTier.discountPercent}% dto.`}
                           </button>
                         </div>
                       )}
@@ -545,16 +546,16 @@ export function CartDrawer({
                     >
                       <div className="text-xs text-ink-secondary leading-relaxed">
                         <span className="font-semibold text-ink">
-                          ¿Aún sin perfil? Ahorra {formatClp(welcomeDiscountPreview.discountClp)} ({welcomeTier.discountPercent}% dto.)
+                          Inicia sesión para canjear puntos y recompensas
                         </span>{' '}
-                        creando tu cuenta antes de enviar este pedido.
+                        y ahorra {formatClp(welcomeDiscountPreview.discountClp)} ({welcomeTier.discountPercent}% dto.) directo en este pedido.
                       </div>
                       <button
                         type="button"
                         onClick={onPromptSignIn}
                         className="px-3 py-1.5 bg-card border border-primary text-xs font-semibold text-primary whitespace-nowrap shrink-0 hover:bg-primary hover:text-on-primary transition-colors cursor-pointer"
                       >
-                        Crear cuenta
+                        {needsRegistration ? 'Completar perfil' : 'Iniciar sesión'}
                       </button>
                     </div>
                   )}
@@ -1028,6 +1029,33 @@ export function CartDrawer({
                       <span>{copied ? 'Mensaje copiado al portapapeles' : 'Copiar resumen del pedido'}</span>
                     </button>
 
+                    {showCreateAccountInvite && (
+                      <div
+                        data-testid="confirmed-rewards-signin-invite"
+                        className="p-4 bg-accent-soft border border-line-accent space-y-2.5"
+                      >
+                        <div className="flex items-start gap-2.5">
+                          <Award className="w-4 h-4 text-accent-ink shrink-0 mt-0.5" />
+                          <div className="space-y-1">
+                            <p className="text-xs font-semibold text-ink">
+                              Inicia sesión para acumular y canjear puntos y recompensas
+                            </p>
+                            <p className="text-xs text-ink-secondary leading-relaxed">
+                              Crea o abre tu perfil con Google para recibir 50 puntos de bienvenida,
+                              canjear descuentos y ver el historial de todos tus pedidos.
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={onPromptSignIn}
+                          className="w-full py-2 px-3 bg-card border border-primary text-xs font-semibold text-primary hover:bg-primary hover:text-on-primary transition-colors cursor-pointer"
+                        >
+                          {needsRegistration ? 'Completar mi perfil' : 'Iniciar sesión con Google'}
+                        </button>
+                      </div>
+                    )}
+
                     <div className="p-3.5 bg-canvas border border-line space-y-1.5">
                       <p className="text-[11px] font-medium text-muted">
                         Vista previa del mensaje para WhatsApp:
@@ -1113,6 +1141,17 @@ export function CartDrawer({
                       <p role="alert" className="text-xs text-error text-center">
                         {formErrors.cart || 'Revisa los campos marcados arriba para continuar.'}
                       </p>
+                    )}
+                    {showCreateAccountInvite && (
+                      <button
+                        type="button"
+                        data-testid="checkout-footer-signin-invite"
+                        onClick={onPromptSignIn}
+                        className="w-full py-2 px-3 bg-accent-soft border border-line-accent text-xs font-medium text-ink flex items-center justify-center gap-1.5 hover:border-primary transition-colors cursor-pointer"
+                      >
+                        <Award className="w-3.5 h-3.5 text-accent-ink shrink-0" />
+                        <span>Inicia sesión para canjear puntos y recompensas</span>
+                      </button>
                     )}
                     <button
                       type="submit"

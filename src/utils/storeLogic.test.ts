@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  appendLocalOrderBackup,
   buildAbandonedBagReminderMessage,
   buildHeroShowcaseSlides,
   buildQuickCartWhatsAppMessage,
@@ -314,15 +315,17 @@ test('isVerifiedAdminEmail authorizes all 4 admin emails only when verified and 
   assert.equal(isVerifiedAdminEmail(null, true), false);
 });
 
-test('store themes expose 3 profiles and resolveStoreTheme validates safely', () => {
-  assert.equal(STORE_THEMES.length, 3);
+test('store themes expose 4 profiles and resolveStoreTheme validates safely', () => {
+  assert.equal(STORE_THEMES.length, 4);
   assert.equal(isValidStoreThemeId('fiostyle-espresso'), true);
   assert.equal(isValidStoreThemeId('compras-premium'), true);
   assert.equal(isValidStoreThemeId('moda-rosa'), true);
+  assert.equal(isValidStoreThemeId('azul-marino'), true);
   assert.equal(isValidStoreThemeId('unknown-theme'), false);
 
   assert.equal(resolveStoreTheme('compras-premium'), 'compras-premium');
   assert.equal(resolveStoreTheme('moda-rosa'), 'moda-rosa');
+  assert.equal(resolveStoreTheme('azul-marino'), 'azul-marino');
   assert.equal(resolveStoreTheme(undefined), DEFAULT_STORE_THEME);
   assert.equal(resolveStoreTheme('malicious'), DEFAULT_STORE_THEME);
 });
@@ -886,6 +889,70 @@ test('mobile devices open native whatsapp:// deep link directly while desktop us
     'https://wa.me/56987654321?text=Hola',
   );
 });
+
+test('appendLocalOrderBackup stores deduplicated bounded order backups safely', () => {
+  const first = appendLocalOrderBackup(
+    'not-valid-json',
+    {
+      orderNumber: 'FIO-1001',
+      userId: 'guest',
+      customerName: 'Camila Soto',
+      customerPhone: '+56 9 1111 2222',
+      totalClp: 10990,
+      paymentMethod: 'transferencia',
+      deliveryType: 'usach',
+      metroStation: 'U. de Santiago (USACH)',
+      deliveryDate: '2026-12-10',
+      deliveryTime: '17:00 - 18:00',
+    },
+    '2026-12-09T01:00:00.000Z',
+    2,
+  );
+  const parsedFirst = JSON.parse(first);
+  assert.equal(parsedFirst.length, 1);
+  assert.equal(parsedFirst[0].orderNumber, 'FIO-1001');
+  assert.equal(parsedFirst[0].totalClp, 10990);
+
+  const second = appendLocalOrderBackup(
+    first,
+    {
+      orderNumber: 'FIO-1002',
+      userId: 'guest',
+      customerName: 'Sofía Pérez',
+      customerPhone: '+56 9 3333 4444',
+      totalClp: 20990,
+      paymentMethod: 'efectivo',
+      deliveryType: 'metro',
+      metroStation: 'Metro Los Leones',
+      deliveryDate: '2026-12-11',
+      deliveryTime: '18:00 - 19:00',
+    },
+    '2026-12-09T02:00:00.000Z',
+    2,
+  );
+  const third = appendLocalOrderBackup(
+    second,
+    {
+      orderNumber: 'FIO-1003',
+      userId: 'guest',
+      customerName: 'Valentina Díaz',
+      customerPhone: '+56 9 5555 6666',
+      totalClp: 15990,
+      paymentMethod: 'transferencia',
+      deliveryType: 'usach',
+      metroStation: 'U. de Santiago (USACH)',
+      deliveryDate: '2026-12-12',
+      deliveryTime: '16:00 - 17:00',
+    },
+    '2026-12-09T03:00:00.000Z',
+    2,
+  );
+  const parsedThird = JSON.parse(third);
+  assert.equal(parsedThird.length, 2);
+  assert.equal(parsedThird[0].orderNumber, 'FIO-1003');
+  assert.equal(parsedThird[1].orderNumber, 'FIO-1002');
+});
+
 
 
 

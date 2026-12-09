@@ -6,6 +6,7 @@
      1) fiostyle-espresso (Default — Marfil & Espresso)
      2) compras-premium   (Compras Premium)
      3) moda-rosa         (Moda Rosa Empolvado)
+     4) azul-marino       (Azul Marino & Champaña)
    Supports both system @media (prefers-color-scheme: dark) and manual
    user selection via :root[data-color-mode="light" | "dark"].
    ========================================================================== */
@@ -262,6 +263,90 @@
   --warning: #FBBF24;
   --error: #F87171;
   --info: #60A5FA;
+}
+
+/* Azul Marino & Champaña (Signature deep navy blue background) */
+:root[data-theme="azul-marino"] {
+  color-scheme: dark;
+  --background: #102354;
+  --surface: #172D66;
+  --card: #13285D;
+  --primary: #D6B686;
+  --primary-hover: #E3C79B;
+  --on-primary: #101B36;
+  --accent: #D6B686;
+  --accent-ink: #E2C598;
+  --accent-soft: #182F68;
+  --monogram-bg: #472A00;
+  --monogram-ink: #F5EFE6;
+  --text: #F5F7FC;
+  --text-secondary: #D4DEEF;
+  --text-muted: #A4B5D6;
+  --text-subtle: #7F94BC;
+  --border: #263E7A;
+  --border-soft: #1D3369;
+  --border-input: #314D91;
+  --border-accent: #8C7654;
+  --success: #4ADE80;
+  --warning: #FBBF24;
+  --error: #F87171;
+  --info: #7DD3FC;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="azul-marino"]:not([data-color-mode="light"]) {
+    color-scheme: dark;
+    --background: #0A1636;
+    --surface: #11224E;
+    --card: #0E1D45;
+    --primary: #DEC092;
+    --primary-hover: #EBD0A6;
+    --on-primary: #0A132B;
+    --accent: #D6B686;
+    --accent-ink: #E6CCA0;
+    --accent-soft: #132657;
+    --monogram-bg: #3D2400;
+    --monogram-ink: #F5EFE6;
+    --text: #F5F7FC;
+    --text-secondary: #D2DCEF;
+    --text-muted: #9EB1D4;
+    --text-subtle: #758BB5;
+    --border: #1F3469;
+    --border-soft: #162854;
+    --border-input: #2A4382;
+    --border-accent: #7A674A;
+    --success: #4ADE80;
+    --warning: #FBBF24;
+    --error: #F87171;
+    --info: #7DD3FC;
+  }
+}
+
+:root[data-theme="azul-marino"][data-color-mode="dark"] {
+  color-scheme: dark;
+  --background: #0A1636;
+  --surface: #11224E;
+  --card: #0E1D45;
+  --primary: #DEC092;
+  --primary-hover: #EBD0A6;
+  --on-primary: #0A132B;
+  --accent: #D6B686;
+  --accent-ink: #E6CCA0;
+  --accent-soft: #132657;
+  --monogram-bg: #3D2400;
+  --monogram-ink: #F5EFE6;
+  --text: #F5F7FC;
+  --text-secondary: #D2DCEF;
+  --text-muted: #9EB1D4;
+  --text-subtle: #758BB5;
+  --border: #1F3469;
+  --border-soft: #162854;
+  --border-input: #2A4382;
+  --border-accent: #7A674A;
+  --success: #4ADE80;
+  --warning: #FBBF24;
+  --error: #F87171;
+  --info: #7DD3FC;
 }
 
 @theme inline {

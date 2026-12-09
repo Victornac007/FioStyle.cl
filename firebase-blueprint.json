@@ -55,7 +55,7 @@
         "metroDeliveryPolicy": { "type": "string", "maxLength": 4000 },
         "metroDeliveryFeeClp": { "type": "number" },
         "pointsPerThousandClp": { "type": "number" },
-        "themeId": { "type": "string", "enum": ["fiostyle-espresso", "compras-premium", "moda-rosa"] },
+        "themeId": { "type": "string", "enum": ["fiostyle-espresso", "compras-premium", "moda-rosa", "azul-marino"] },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["storeName", "instagramHandle", "whatsappNumber", "bankTransferInstructions", "warrantyPolicy", "returnsPolicy", "metroDeliveryPolicy", "pointsPerThousandClp", "updatedAt"]

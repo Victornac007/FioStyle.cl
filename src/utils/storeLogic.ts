@@ -1022,3 +1022,71 @@ export function calculateCheckoutSummary(
     totalClp: bagSummary.totalClp + deliveryFeeClp,
   };
 }
+
+export const LOCAL_ORDER_BACKUPS_STORAGE_KEY = 'fiostyle_local_order_backups_v1';
+
+export interface LocalOrderBackupEntry {
+  orderNumber: string;
+  userId: string;
+  customerName: string;
+  customerPhone: string;
+  totalClp: number;
+  paymentMethod: Order['paymentMethod'];
+  deliveryType?: DeliveryType;
+  metroStation: string;
+  deliveryDate: string;
+  deliveryTime: string;
+  savedAtIso: string;
+}
+
+export function appendLocalOrderBackup(
+  existingRaw: string | null,
+  order: Pick<
+    Order,
+    | 'orderNumber'
+    | 'userId'
+    | 'customerName'
+    | 'customerPhone'
+    | 'totalClp'
+    | 'paymentMethod'
+    | 'deliveryType'
+    | 'metroStation'
+    | 'deliveryDate'
+    | 'deliveryTime'
+  >,
+  nowIso = new Date().toISOString(),
+  maxEntries = 20,
+): string {
+  let existing: LocalOrderBackupEntry[] = [];
+  if (existingRaw) {
+    try {
+      const parsed = JSON.parse(existingRaw);
+      if (Array.isArray(parsed)) {
+        existing = parsed.filter(
+          (entry): entry is LocalOrderBackupEntry =>
+            typeof entry === 'object' && entry !== null && typeof entry.orderNumber === 'string',
+        );
+      }
+    } catch {
+      existing = [];
+    }
+  }
+
+  const nextEntry: LocalOrderBackupEntry = {
+    orderNumber: order.orderNumber,
+    userId: order.userId,
+    customerName: order.customerName,
+    customerPhone: order.customerPhone,
+    totalClp: order.totalClp,
+    paymentMethod: order.paymentMethod,
+    ...(order.deliveryType ? { deliveryType: order.deliveryType } : {}),
+    metroStation: order.metroStation,
+    deliveryDate: order.deliveryDate,
+    deliveryTime: order.deliveryTime,
+    savedAtIso: nowIso,
+  };
+
+  const deduped = existing.filter((entry) => entry.orderNumber !== nextEntry.orderNumber);
+  return JSON.stringify([nextEntry, ...deduped].slice(0, Math.max(1, maxEntries)));
+}
+

@@ -5,12 +5,17 @@ export const ADMIN_EMAILS: readonly string[] = [
   'carmenvherrera01@gmail.com',
 ];
 
-export type StoreThemeId = 'fiostyle-espresso' | 'compras-premium' | 'moda-rosa';
+export type StoreThemeId =
+  | 'fiostyle-espresso'
+  | 'compras-premium'
+  | 'moda-rosa'
+  | 'azul-marino';
 
 export const STORE_THEME_IDS: readonly StoreThemeId[] = [
   'fiostyle-espresso',
   'compras-premium',
   'moda-rosa',
+  'azul-marino',
 ];
 
 export const SCHEMA_LIMITS = {

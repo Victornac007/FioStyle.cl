@@ -89,6 +89,27 @@ export const STORE_THEMES: readonly StoreThemePaletteMeta[] = [
       text: '#EFEEEF',
     },
   },
+  {
+    id: 'azul-marino',
+    name: 'Azul Marino & Champaña',
+    tagline: 'Azul marino profundo, champaña dorado & blanco marfil',
+    description:
+      'Paleta editorial de alto contraste con fondo azul marino real, botones en dorado champaña y tipografía luminosa en blanco frío.',
+    lightSwatches: {
+      background: '#102354',
+      surface: '#172D66',
+      primary: '#D6B686',
+      accent: '#E2C598',
+      text: '#F5F7FC',
+    },
+    darkSwatches: {
+      background: '#0A1636',
+      surface: '#11224E',
+      primary: '#DEC092',
+      accent: '#E6CCA0',
+      text: '#F5F7FC',
+    },
+  },
 ];
 
 export function isValidStoreThemeId(value: unknown): value is StoreThemeId {

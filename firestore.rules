@@ -122,7 +122,7 @@ service cloud.firestore {
         (!('themeId' in data) || (
           data.themeId is string &&
           data.themeId.size() <= 32 &&
-          data.themeId in ['fiostyle-espresso', 'compras-premium', 'moda-rosa']
+          data.themeId in ['fiostyle-espresso', 'compras-premium', 'moda-rosa', 'azul-marino']
         )) &&
         data.updatedAt is timestamp;
     }

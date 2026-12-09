@@ -84,6 +84,27 @@ const SWATCH_CLASS_MAP: Record<
     previewAccent: 'bg-[#E8A5A0]',
     previewInk: 'text-[#141113]',
   },
+  'azul-marino': {
+    light: [
+      { label: 'Fondo', bgClass: 'bg-[#102354]' },
+      { label: 'Superficie', bgClass: 'bg-[#172D66]' },
+      { label: 'Primario', bgClass: 'bg-[#D6B686]' },
+      { label: 'Acento', bgClass: 'bg-[#E2C598]' },
+      { label: 'Texto', bgClass: 'bg-[#F5F7FC]' },
+    ],
+    dark: [
+      { label: 'Fondo oscuro', bgClass: 'bg-[#0A1636]' },
+      { label: 'Superficie oscura', bgClass: 'bg-[#11224E]' },
+      { label: 'Primario oscuro', bgClass: 'bg-[#DEC092]' },
+      { label: 'Acento oscuro', bgClass: 'bg-[#E6CCA0]' },
+      { label: 'Texto oscuro', bgClass: 'bg-[#F5F7FC]' },
+    ],
+    previewFrame: 'bg-[#102354] border-[#263E7A]',
+    previewSurface: 'bg-[#172D66]',
+    previewPrimary: 'bg-[#D6B686] text-[#101B36]',
+    previewAccent: 'bg-[#E2C598]',
+    previewInk: 'text-[#F5F7FC]',
+  },
 };
 
 export function ThemeSelectorSection({
@@ -120,7 +141,7 @@ export function ThemeSelectorSection({
         </button>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {STORE_THEMES.map((theme) => {
           const isSelected = activeTheme === theme.id;
           const swatches = SWATCH_CLASS_MAP[theme.id];

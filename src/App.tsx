@@ -83,6 +83,7 @@ import {
   type ColorMode,
 } from './data/themes';
 import {
+  appendLocalOrderBackup,
   calculateBagDiscountSummary,
   calculateCheckoutSummary,
   formatChileanWhatsAppDigits,
@@ -90,6 +91,7 @@ import {
   getCartItemKey,
   getCustomerTier,
   getWelcomeDiscountTier,
+  LOCAL_ORDER_BACKUPS_STORAGE_KEY,
   resolveEffectiveWhatsAppNumber,
   resolveMetroDeliveryFeeClp,
   resolveSelectedVariant,
@@ -314,10 +316,14 @@ function StoreApp() {
 
   const handleSelectStoreTheme = async (themeId: StoreThemeId) => {
     setOptimisticTheme(themeId);
-    await saveStoreConfig({
-      ...storeConfig,
-      themeId,
-    });
+    try {
+      await saveStoreConfig({
+        ...storeConfig,
+        themeId,
+      });
+    } catch {
+      // Keep local preview/selection active even if external Firestore rules have not been republished yet.
+    }
   };
 
   const handleSaveStoreConfig = async (cfg: StoreConfig) => {
@@ -938,40 +944,63 @@ function StoreApp() {
           onClearCart={() => setCartItems([])}
           onDraftChange={handleCheckoutDraftChange}
           onPersistOrder={async (payload, usedRedemptionId) => {
-            await createOrderRecord(payload);
-            const secondaryTasks: Array<Promise<unknown>> = [];
-            if (usedRedemptionId) {
-              secondaryTasks.push(
-                markRedemptionAsUsed(usedRedemptionId, payload.orderNumber).catch(() => undefined),
-              );
-              setSelectedRedemptionId(null);
+            let persistedInCloud = false;
+            try {
+              await createOrderRecord(payload);
+              persistedInCloud = true;
+            } catch {
+              // Persist a compact local backup so the customer is never blocked from
+              // sending their order via WhatsApp if Firestore rules or connectivity fail.
+              try {
+                const updated = appendLocalOrderBackup(
+                  window.localStorage.getItem(LOCAL_ORDER_BACKUPS_STORAGE_KEY),
+                  payload,
+                );
+                window.localStorage.setItem(LOCAL_ORDER_BACKUPS_STORAGE_KEY, updated);
+              } catch {
+                // Ignore restricted storage contexts
+              }
             }
-            if (bagSession.syncedInCloud) {
-              secondaryTasks.push(
-                upsertShoppingBagSession(bagSession.bagId, true, {
-                  sessionToken: bagSession.sessionToken,
-                  userId: payload.userId,
-                  hasAccount: Boolean(userProfile),
-                  customerName: payload.customerName,
-                  customerPhone: payload.customerPhone,
-                  customerEmail: payload.customerEmail,
-                  items: payload.items,
-                  itemCount: payload.items.reduce((sum, i) => sum + i.quantity, 0),
-                  subtotalClp: payload.subtotalClp,
-                  discountClp: payload.discountClp,
-                  totalClp: payload.totalClp,
-                  paymentMethod: payload.paymentMethod,
-                  metroStation: payload.metroStation,
-                  convertedOrderNumber: payload.orderNumber,
-                  status: 'concretada',
-                }).catch(() => undefined),
-              );
+
+            if (persistedInCloud) {
+              const secondaryTasks: Array<Promise<unknown>> = [];
+              if (usedRedemptionId) {
+                secondaryTasks.push(
+                  markRedemptionAsUsed(usedRedemptionId, payload.orderNumber).catch(
+                    () => undefined,
+                  ),
+                );
+                setSelectedRedemptionId(null);
+              }
+              if (bagSession.syncedInCloud) {
+                secondaryTasks.push(
+                  upsertShoppingBagSession(bagSession.bagId, true, {
+                    sessionToken: bagSession.sessionToken,
+                    userId: payload.userId,
+                    hasAccount: Boolean(userProfile),
+                    customerName: payload.customerName,
+                    customerPhone: payload.customerPhone,
+                    customerEmail: payload.customerEmail,
+                    items: payload.items,
+                    itemCount: payload.items.reduce((sum, i) => sum + i.quantity, 0),
+                    subtotalClp: payload.subtotalClp,
+                    discountClp: payload.discountClp,
+                    totalClp: payload.totalClp,
+                    paymentMethod: payload.paymentMethod,
+                    metroStation: payload.metroStation,
+                    convertedOrderNumber: payload.orderNumber,
+                    status: 'concretada',
+                  }).catch(() => undefined),
+                );
+              }
+              if (secondaryTasks.length > 0) {
+                void Promise.all(secondaryTasks);
+              }
             }
-            if (secondaryTasks.length > 0) {
-              void Promise.all(secondaryTasks);
-            }
+
             lastSyncedBagSigRef.current = '';
             setBagSession(createFreshBagSession());
+            return { persistedInCloud };
           }}
           onPromptSignIn={() => {
             setReopenCartAfterAuth(true);
