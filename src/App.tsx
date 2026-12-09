@@ -939,30 +939,36 @@ function StoreApp() {
           onDraftChange={handleCheckoutDraftChange}
           onPersistOrder={async (payload, usedRedemptionId) => {
             await createOrderRecord(payload);
+            const secondaryTasks: Array<Promise<unknown>> = [];
             if (usedRedemptionId) {
-              await markRedemptionAsUsed(usedRedemptionId, payload.orderNumber).catch(
-                () => undefined,
+              secondaryTasks.push(
+                markRedemptionAsUsed(usedRedemptionId, payload.orderNumber).catch(() => undefined),
               );
               setSelectedRedemptionId(null);
             }
             if (bagSession.syncedInCloud) {
-              await upsertShoppingBagSession(bagSession.bagId, true, {
-                sessionToken: bagSession.sessionToken,
-                userId: payload.userId,
-                hasAccount: Boolean(userProfile),
-                customerName: payload.customerName,
-                customerPhone: payload.customerPhone,
-                customerEmail: payload.customerEmail,
-                items: payload.items,
-                itemCount: payload.items.reduce((sum, i) => sum + i.quantity, 0),
-                subtotalClp: payload.subtotalClp,
-                discountClp: payload.discountClp,
-                totalClp: payload.totalClp,
-                paymentMethod: payload.paymentMethod,
-                metroStation: payload.metroStation,
-                convertedOrderNumber: payload.orderNumber,
-                status: 'concretada',
-              }).catch(() => undefined);
+              secondaryTasks.push(
+                upsertShoppingBagSession(bagSession.bagId, true, {
+                  sessionToken: bagSession.sessionToken,
+                  userId: payload.userId,
+                  hasAccount: Boolean(userProfile),
+                  customerName: payload.customerName,
+                  customerPhone: payload.customerPhone,
+                  customerEmail: payload.customerEmail,
+                  items: payload.items,
+                  itemCount: payload.items.reduce((sum, i) => sum + i.quantity, 0),
+                  subtotalClp: payload.subtotalClp,
+                  discountClp: payload.discountClp,
+                  totalClp: payload.totalClp,
+                  paymentMethod: payload.paymentMethod,
+                  metroStation: payload.metroStation,
+                  convertedOrderNumber: payload.orderNumber,
+                  status: 'concretada',
+                }).catch(() => undefined),
+              );
+            }
+            if (secondaryTasks.length > 0) {
+              void Promise.all(secondaryTasks);
             }
             lastSyncedBagSigRef.current = '';
             setBagSession(createFreshBagSession());

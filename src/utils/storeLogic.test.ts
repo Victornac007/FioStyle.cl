@@ -4,7 +4,9 @@ import {
   buildAbandonedBagReminderMessage,
   buildHeroShowcaseSlides,
   buildQuickCartWhatsAppMessage,
+  buildRawWhatsAppAppUrl,
   buildRawWhatsAppChatUrl,
+  buildWhatsAppAppUrl,
   buildWhatsAppOrderMessage,
   buildWhatsAppUrl,
   calculateBagDiscountSummary,
@@ -28,8 +30,11 @@ import {
   getEffectiveProductStock,
   getHeroSlotPair,
   getNextCustomerTierProgress,
+  getPreferredRawWhatsAppUrl,
+  getPreferredWhatsAppUrl,
   getRecordTimeMs,
   getWelcomeDiscountTier,
+  isMobileDevice,
   isTimeWithinScheduleWindow,
   isVerifiedAdminEmail,
   normalizeScheduleTime,
@@ -800,6 +805,88 @@ test('USACH delivery has no surcharge while Metro a convenir adds configurable s
   assert.ok(metroWaMsg.includes('Metro Baquedano'));
   assert.ok(metroWaMsg.includes('$8.510'));
 });
+
+test('mobile devices open native whatsapp:// deep link directly while desktop uses wa.me web link', () => {
+  assert.equal(
+    isMobileDevice(
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1',
+      5,
+      true,
+    ),
+    true,
+  );
+  assert.equal(
+    isMobileDevice(
+      'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Mobile Safari/537.36',
+      5,
+      true,
+    ),
+    true,
+  );
+  // iPhone / iPad with "Request Desktop Website" enabled
+  assert.equal(
+    isMobileDevice(
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15',
+      5,
+      true,
+    ),
+    true,
+  );
+  // Android Chrome with "Desktop site" enabled
+  assert.equal(
+    isMobileDevice(
+      'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36',
+      5,
+      true,
+    ),
+    true,
+  );
+  // Desktop browsers
+  assert.equal(
+    isMobileDevice(
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36',
+      0,
+      false,
+    ),
+    false,
+  );
+  assert.equal(
+    isMobileDevice(
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36',
+      0,
+      false,
+    ),
+    false,
+  );
+
+  const appUrl = buildWhatsAppAppUrl('+56 9 5039 2469', 'Hola pedido #FIO-123');
+  assert.equal(
+    appUrl,
+    'whatsapp://send?phone=56950392469&text=Hola%20pedido%20%23FIO-123',
+  );
+
+  const preferredMobile = getPreferredWhatsAppUrl('921932384', 'Hola', true);
+  assert.equal(preferredMobile, 'whatsapp://send?phone=56921932384&text=Hola');
+
+  const preferredDesktop = getPreferredWhatsAppUrl('921932384', 'Hola', false);
+  assert.equal(preferredDesktop, 'https://wa.me/56921932384?text=Hola');
+
+  const rawAppUrl = buildRawWhatsAppAppUrl('9 8765 4321', 'Recordatorio bolsa');
+  assert.equal(
+    rawAppUrl,
+    'whatsapp://send?phone=56987654321&text=Recordatorio%20bolsa',
+  );
+  assert.equal(buildRawWhatsAppAppUrl('', 'Hola'), '');
+  assert.equal(
+    getPreferredRawWhatsAppUrl('+56 9 8765 4321', 'Hola', true),
+    'whatsapp://send?phone=56987654321&text=Hola',
+  );
+  assert.equal(
+    getPreferredRawWhatsAppUrl('+56 9 8765 4321', 'Hola', false),
+    'https://wa.me/56987654321?text=Hola',
+  );
+});
+
 
 
 

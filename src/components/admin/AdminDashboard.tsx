@@ -31,13 +31,14 @@ import type {
 import { compressImageFileToDataUrl } from '../../utils/imageCapture';
 import {
   buildAbandonedBagReminderMessage,
-  buildRawWhatsAppChatUrl,
   calculateFinancialSummary,
   formatClp,
   formatWhatsAppDisplayNumber,
   generateSafeId,
   getEffectiveProductStock,
+  getPreferredRawWhatsAppUrl,
   getRecordTimeMs,
+  isMobileDevice,
   normalizeScheduleTime,
   resolveActiveWhatsAppRoute,
   resolveEffectiveWhatsAppNumber,
@@ -1009,10 +1010,12 @@ export function AdminDashboard({
               ) : (
                 <div className="divide-y divide-line-soft">
                   {openBags.map((bag) => {
+                    const mobile = isMobileDevice();
                     const waUrl = bag.customerPhone.trim()
-                      ? buildRawWhatsAppChatUrl(
+                      ? getPreferredRawWhatsAppUrl(
                           bag.customerPhone,
                           buildAbandonedBagReminderMessage(bag, storeConfig.storeName),
+                          mobile,
                         )
                       : '';
                     return (
@@ -1076,8 +1079,8 @@ export function AdminDashboard({
                           {waUrl && (
                             <a
                               href={waUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
+                              target={mobile ? undefined : '_blank'}
+                              rel={mobile ? undefined : 'noopener noreferrer'}
                               className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-primary text-on-primary text-xs font-medium hover:bg-primary-hover transition-colors"
                             >
                               <MessageCircle className="w-3.5 h-3.5" />

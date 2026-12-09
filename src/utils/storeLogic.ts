@@ -435,9 +435,66 @@ export function buildQuickCartWhatsAppMessage(
   return lines.join('\n');
 }
 
+export function isMobileDevice(
+  userAgent = typeof navigator !== 'undefined' ? navigator.userAgent : '',
+  maxTouchPoints = typeof navigator !== 'undefined' ? navigator.maxTouchPoints || 0 : 0,
+  coarsePointer =
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(pointer: coarse)').matches
+      : false,
+): boolean {
+  const ua = userAgent || '';
+  if (/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile/i.test(ua)) {
+    return true;
+  }
+  if (/Macintosh/i.test(ua) && maxTouchPoints > 1) {
+    return true;
+  }
+  if (/Linux/i.test(ua) && maxTouchPoints > 0 && coarsePointer) {
+    return true;
+  }
+  return false;
+}
+
 export function buildWhatsAppUrl(whatsappNumber: string, message: string): string {
   const cleanDigits = resolveEffectiveWhatsAppNumber(whatsappNumber);
   return `https://wa.me/${cleanDigits}?text=${encodeURIComponent(message)}`;
+}
+
+export function buildWhatsAppAppUrl(whatsappNumber: string, message: string): string {
+  const cleanDigits = resolveEffectiveWhatsAppNumber(whatsappNumber);
+  return `whatsapp://send?phone=${cleanDigits}&text=${encodeURIComponent(message)}`;
+}
+
+export function getPreferredWhatsAppUrl(
+  whatsappNumber: string,
+  message: string,
+  mobile = isMobileDevice(),
+): string {
+  return mobile
+    ? buildWhatsAppAppUrl(whatsappNumber, message)
+    : buildWhatsAppUrl(whatsappNumber, message);
+}
+
+export function launchWhatsAppChat(options: {
+  appUrl: string;
+  webUrl: string;
+  mobile?: boolean;
+}): void {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  const mobile = options.mobile ?? isMobileDevice();
+  if (mobile && options.appUrl) {
+    window.location.href = options.appUrl;
+    return;
+  }
+  const launcher = document.createElement('a');
+  launcher.href = options.webUrl;
+  launcher.target = '_blank';
+  launcher.rel = 'noopener noreferrer';
+  launcher.className = 'hidden';
+  document.body.appendChild(launcher);
+  launcher.click();
+  document.body.removeChild(launcher);
 }
 
 export function calculatePointsEarned(totalClp: number, pointsPerThousandClp = 1): number {
@@ -684,6 +741,20 @@ export function buildRawWhatsAppChatUrl(phone: string, message: string): string 
   const cleanDigits = formatChileanWhatsAppDigits(phone);
   if (!cleanDigits) return '';
   return `https://wa.me/${cleanDigits}?text=${encodeURIComponent(message)}`;
+}
+
+export function buildRawWhatsAppAppUrl(phone: string, message: string): string {
+  const cleanDigits = formatChileanWhatsAppDigits(phone);
+  if (!cleanDigits) return '';
+  return `whatsapp://send?phone=${cleanDigits}&text=${encodeURIComponent(message)}`;
+}
+
+export function getPreferredRawWhatsAppUrl(
+  phone: string,
+  message: string,
+  mobile = isMobileDevice(),
+): string {
+  return mobile ? buildRawWhatsAppAppUrl(phone, message) : buildRawWhatsAppChatUrl(phone, message);
 }
 
 export function buildAbandonedBagReminderMessage(

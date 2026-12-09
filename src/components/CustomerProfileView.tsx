@@ -25,12 +25,13 @@ import type {
 } from '../types/store';
 import {
   buildWhatsAppOrderMessage,
-  buildWhatsAppUrl,
   calculatePointsEarned,
   evaluateRedeemablePerks,
   formatClp,
   getNextCustomerTierProgress,
+  getPreferredWhatsAppUrl,
   getRecordTimeMs,
+  isMobileDevice,
   partitionCustomerOrders,
   resolveActiveWhatsAppRoute,
 } from '../utils/storeLogic';
@@ -560,9 +561,11 @@ export function CustomerProfileView({
                     storeConfig.pointsPerThousandClp,
                   );
                   const activeRoute = resolveActiveWhatsAppRoute(storeConfig);
-                  const whatsappUrl = buildWhatsAppUrl(
+                  const mobile = isMobileDevice();
+                  const whatsappUrl = getPreferredWhatsAppUrl(
                     activeRoute.number,
                     buildWhatsAppOrderMessage(order, storeConfig),
+                    mobile,
                   );
                   const isConfirmingCancel = confirmCancelOrderId === order.id;
 
@@ -665,8 +668,8 @@ export function CustomerProfileView({
                       <div className="flex flex-wrap items-center gap-2 pt-1">
                         <a
                           href={whatsappUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
+                          target={mobile ? undefined : '_blank'}
+                          rel={mobile ? undefined : 'noopener noreferrer'}
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-line bg-canvas text-xs font-medium text-ink hover:border-primary transition-colors"
                         >
                           <MessageCircle className="w-3.5 h-3.5 text-accent-ink" />

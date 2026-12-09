@@ -27,6 +27,7 @@ import type {
   UserProfile,
 } from '../types/store';
 import {
+  buildWhatsAppAppUrl,
   buildWhatsAppOrderMessage,
   buildWhatsAppUrl,
   calculateBagDiscountSummary,
@@ -36,6 +37,8 @@ import {
   formatClp,
   generateOrderNumber,
   getCartItemKey,
+  isMobileDevice,
+  launchWhatsAppChat,
   resolveActiveWhatsAppRoute,
   resolveMetroDeliveryFeeClp,
   USACH_DELIVERY_LABEL,
@@ -110,6 +113,7 @@ export function CartDrawer({
   const [confirmedOrder, setConfirmedOrder] = useState<{
     orderNumber: string;
     whatsappUrl: string;
+    whatsappAppUrl: string;
     whatsappMessage: string;
     totalClp: number;
     paymentMethod: 'transferencia' | 'efectivo';
@@ -267,10 +271,12 @@ export function CartDrawer({
       const activeRoute = resolveActiveWhatsAppRoute(storeConfig);
       const whatsappMessage = buildWhatsAppOrderMessage(orderPayload, storeConfig);
       const whatsappUrl = buildWhatsAppUrl(activeRoute.number, whatsappMessage);
+      const whatsappAppUrl = buildWhatsAppAppUrl(activeRoute.number, whatsappMessage);
 
       setConfirmedOrder({
         orderNumber,
         whatsappUrl,
+        whatsappAppUrl,
         whatsappMessage,
         totalClp: orderPayload.totalClp,
         paymentMethod: orderPayload.paymentMethod,
@@ -285,15 +291,8 @@ export function CartDrawer({
       onClearCart();
       setStep('confirmed');
 
-      // Launch WhatsApp with the full itemized order message
-      const launcher = document.createElement('a');
-      launcher.href = whatsappUrl;
-      launcher.target = '_blank';
-      launcher.rel = 'noopener noreferrer';
-      launcher.className = 'hidden';
-      document.body.appendChild(launcher);
-      launcher.click();
-      document.body.removeChild(launcher);
+      // Launch native WhatsApp app directly on mobile or wa.me in a new tab on desktop
+      launchWhatsAppChat({ appUrl: whatsappAppUrl, webUrl: whatsappUrl });
     } catch {
       setFormErrors({
         cart: 'No se pudo registrar el pedido en este momento. Intenta nuevamente.',
@@ -987,17 +986,38 @@ export function CartDrawer({
                   </div>
 
                   <div className="space-y-3">
-                    <a
-                      href={confirmedOrder.whatsappUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      data-testid="confirmed-whatsapp-link"
-                      className="w-full py-3.5 px-5 bg-primary text-on-primary text-sm font-medium flex items-center justify-center gap-2 hover:bg-primary-hover transition-colors"
-                    >
-                      <MessageCircle className="w-4 h-4" />
-                      <span>Ir al chat de WhatsApp</span>
-                      <ExternalLink className="w-4 h-4" />
-                    </a>
+                    {(() => {
+                      const mobile = isMobileDevice();
+                      return (
+                        <>
+                          <a
+                            href={mobile ? confirmedOrder.whatsappAppUrl : confirmedOrder.whatsappUrl}
+                            target={mobile ? undefined : '_blank'}
+                            rel={mobile ? undefined : 'noopener noreferrer'}
+                            data-testid="confirmed-whatsapp-link"
+                            className="w-full py-3.5 px-5 bg-primary text-on-primary text-sm font-medium flex items-center justify-center gap-2 hover:bg-primary-hover transition-colors"
+                          >
+                            <MessageCircle className="w-4 h-4" />
+                            <span>
+                              {mobile ? 'Abrir en la app de WhatsApp' : 'Ir al chat de WhatsApp'}
+                            </span>
+                            <ExternalLink className="w-4 h-4" />
+                          </a>
+
+                          {mobile && (
+                            <a
+                              href={confirmedOrder.whatsappUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              data-testid="confirmed-whatsapp-web-link"
+                              className="block w-full text-center py-1.5 text-xs text-muted underline underline-offset-2 hover:text-ink transition-colors"
+                            >
+                              ¿No se abrió la app? Abrir en WhatsApp Web
+                            </a>
+                          )}
+                        </>
+                      );
+                    })()}
 
                     <button
                       type="button"
