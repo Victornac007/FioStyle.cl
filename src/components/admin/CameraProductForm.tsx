@@ -18,6 +18,7 @@ import {
 } from '../../types/store';
 import { captureVideoFrameToDataUrl, compressImageFileToDataUrl } from '../../utils/imageCapture';
 import {
+  extractDisplayFeatures,
   formatClp,
   generateSafeId,
   getProductSizeVariants,
@@ -71,9 +72,10 @@ export function CameraProductForm({
   const [featured, setFeatured] = useState(editingProduct?.featured ?? true);
   const [active, setActive] = useState(editingProduct?.active ?? true);
 
-  const [features, setFeatures] = useState<string[]>(
-    editingProduct?.features?.length ? editingProduct.features : [''],
-  );
+  const [features, setFeatures] = useState<string[]>(() => {
+    const clean = extractDisplayFeatures(editingProduct?.features);
+    return clean.length > 0 ? clean : [''];
+  });
   const [variants, setVariants] = useState<ProductVariant[]>(() => {
     if (editingProduct) {
       return getProductSizeVariants(editingProduct);
@@ -108,6 +110,27 @@ export function CameraProductForm({
   });
   const [images, setImages] = useState<string[]>(editingProduct?.images || []);
   const [previewIdx, setPreviewIdx] = useState(0);
+
+  useEffect(() => {
+    if (editingProduct) {
+      setTitle(editingProduct.title || '');
+      setSku(editingProduct.sku || `FIO-${Math.floor(100 + Math.random() * 900)}`);
+      setCategory(editingProduct.category || 'Tops');
+      setDescription(editingProduct.description || '');
+      setPriceClp(editingProduct.priceClp || 18990);
+      setUnitCostClp(editingCost?.unitCostClp || 7800);
+      setSupplier(editingCost?.supplier || '');
+      setStock(editingProduct.stock ?? 5);
+      setMinStock(editingProduct.minStock ?? 2);
+      setFeatured(editingProduct.featured ?? true);
+      setActive(editingProduct.active ?? true);
+      const clean = extractDisplayFeatures(editingProduct.features);
+      setFeatures(clean.length > 0 ? clean : ['']);
+      setVariants(getProductSizeVariants(editingProduct));
+      setImages(editingProduct.images || []);
+      setPreviewIdx(0);
+    }
+  }, [editingProduct?.id]);
 
   // Camera state
   const videoRef = useRef<HTMLVideoElement | null>(null);

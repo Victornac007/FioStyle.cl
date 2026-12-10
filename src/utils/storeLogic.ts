@@ -657,10 +657,171 @@ export const STANDARD_GARMENT_SIZES: readonly string[] = [
   'Talla Única',
 ];
 
+export const SIZE_VARIANTS_FEATURE_PREFIX = 'Tallas y stock:';
+
+export function isSizeVariantsFeatureLine(line: string): boolean {
+  return (line ?? '')
+    .trim()
+    .toLowerCase()
+    .startsWith(SIZE_VARIANTS_FEATURE_PREFIX.toLowerCase());
+}
+
+function isLegacyNaturalSizeFeatureLine(line: string): boolean {
+  const trimmed = (line ?? '').trim();
+  if (!trimmed || isSizeVariantsFeatureLine(trimmed)) return false;
+  return (
+    /^(?:tallas?\b|últimas\s+unidades\s+en\s+tallas?\b|ultimas\s+unidades\s+en\s+tallas?\b)/i.test(
+      trimmed,
+    ) && /\b(XXS|XS|S|M|L|XL|Única|Unica)\b/i.test(trimmed)
+  );
+}
+
+export function extractDisplayFeatures(features: string[] | undefined): string[] {
+  if (!Array.isArray(features)) return [];
+  return features
+    .map((f) => (f ?? '').trim())
+    .filter((f) => f.length > 0 && !isSizeVariantsFeatureLine(f));
+}
+
+export function encodeSizeVariantsFeature(variants: ProductVariant[]): string {
+  const valid = variants.filter((v) => (v.name ?? '').trim().length > 0);
+  if (valid.length === 0) return '';
+  const parts: string[] = [];
+  for (const v of valid) {
+    const cleanName = v.name.trim().replace(/[|()]/g, '').slice(0, 28);
+    const safeStock = Math.max(0, Math.round(Number(v.stock) || 0));
+    const entry = `${cleanName} (${safeStock})`;
+    const candidate = `${SIZE_VARIANTS_FEATURE_PREFIX} ${[...parts, entry].join(' | ')}`;
+    if (candidate.length <= 160) {
+      parts.push(entry);
+    }
+  }
+  return parts.length > 0 ? `${SIZE_VARIANTS_FEATURE_PREFIX} ${parts.join(' | ')}` : '';
+}
+
+export function mergeSizeVariantsIntoFeatures(
+  features: string[] | undefined,
+  variants: ProductVariant[],
+): string[] {
+  const baseFeatures = (features ?? [])
+    .map((f) => (f ?? '').trim().slice(0, 160))
+    .filter(
+      (f) =>
+        f.length > 0 &&
+        !isSizeVariantsFeatureLine(f) &&
+        !(variants.length > 0 && isLegacyNaturalSizeFeatureLine(f)),
+    )
+    .slice(0, 11);
+
+  const encoded = encodeSizeVariantsFeature(variants);
+  if (!encoded) {
+    return baseFeatures;
+  }
+  return [...baseFeatures, encoded];
+}
+
+function slugifySizeToken(label: string, fallbackIndex: number): string {
+  const slug = label
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 24);
+  return slug || `t${fallbackIndex + 1}`;
+}
+
+function parseExplicitSizeVariantsFromFeatures(product: Product): ProductVariant[] {
+  if (!Array.isArray(product.features)) return [];
+  const line = product.features.find((f) => isSizeVariantsFeatureLine(f));
+  if (!line) return [];
+
+  const rawBody = line.trim().slice(SIZE_VARIANTS_FEATURE_PREFIX.length).trim();
+  if (!rawBody) return [];
+
+  const basePrice = Math.max(0, Math.round(Number(product.priceClp) || 0));
+  const baseSku = (product.sku || 'FIO').trim();
+  const segments = rawBody
+    .split('|')
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const parsed: ProductVariant[] = [];
+  segments.forEach((seg, idx) => {
+    const match = seg.match(/^(.+?)\s*\((\d+)\)$/);
+    const name = (match ? match[1] : seg).trim();
+    if (!name) return;
+    const stock = match ? Math.max(0, Math.round(Number(match[2]) || 0)) : 0;
+    const slug = slugifySizeToken(name, idx);
+    const skuSuffix = slug.replace(/[^a-z0-9]/gi, '').toUpperCase().slice(0, 8) || `T${idx + 1}`;
+    parsed.push({
+      id: `${product.id}-sz-${slug}`,
+      name,
+      sku: `${baseSku}-${skuSuffix}`,
+      priceClp: basePrice,
+      stock,
+      imageIndex: 0,
+    });
+  });
+
+  return parsed;
+}
+
+function parseLegacyNaturalSizeVariantsFromFeatures(product: Product): ProductVariant[] {
+  if (!Array.isArray(product.features)) return [];
+  const line = product.features.find((f) => isLegacyNaturalSizeFeatureLine(f));
+  if (!line) return [];
+
+  const matches = line.match(/\b(XXS|XS|S|M|L|XL|Única|Unica)\b/gi);
+  if (!matches || matches.length === 0) return [];
+
+  const uniqueTokens: string[] = [];
+  for (const token of matches) {
+    const normalized =
+      token.toLowerCase() === 'unica' || token.toLowerCase() === 'única'
+        ? 'Talla Única'
+        : `Talla ${token.toUpperCase()}`;
+    if (!uniqueTokens.includes(normalized)) {
+      uniqueTokens.push(normalized);
+    }
+  }
+
+  if (uniqueTokens.length === 0) return [];
+
+  const total = Math.max(0, Math.round(Number(product.stock) || 0));
+  const basePrice = Math.max(0, Math.round(Number(product.priceClp) || 0));
+  const baseSku = (product.sku || 'FIO').trim();
+  const count = uniqueTokens.length;
+  const basePerSize = Math.floor(total / count);
+  const remainder = total % count;
+
+  return uniqueTokens.map((name, idx) => {
+    const slug = slugifySizeToken(name, idx);
+    const skuSuffix = slug.replace(/^talla-/, '').toUpperCase().slice(0, 8) || `T${idx + 1}`;
+    return {
+      id: `${product.id}-sz-${slug}`,
+      name,
+      sku: `${baseSku}-${skuSuffix}`,
+      priceClp: basePrice,
+      stock: basePerSize + (idx < remainder ? 1 : 0),
+      imageIndex: 0,
+    };
+  });
+}
+
 export function getProductSizeVariants(product: Product): ProductVariant[] {
   if (product.variants && product.variants.length > 0) {
     return product.variants;
   }
+  const explicitFromFeatures = parseExplicitSizeVariantsFromFeatures(product);
+  if (explicitFromFeatures.length > 0) {
+    return explicitFromFeatures;
+  }
+  const naturalFromFeatures = parseLegacyNaturalSizeVariantsFromFeatures(product);
+  if (naturalFromFeatures.length > 0) {
+    return naturalFromFeatures;
+  }
+
   const total = Math.max(0, Math.round(Number(product.stock) || 0));
   const basePrice = Math.max(0, Math.round(Number(product.priceClp) || 0));
   const baseSku = (product.sku || 'FIO').trim();
@@ -705,6 +866,10 @@ export function isVariantInStock(
 export function getEffectiveProductStock(product: Product): number {
   if (product.variants && product.variants.length > 0) {
     return product.variants.reduce((sum, v) => sum + Math.max(0, Number(v.stock) || 0), 0);
+  }
+  const explicitFromFeatures = parseExplicitSizeVariantsFromFeatures(product);
+  if (explicitFromFeatures.length > 0) {
+    return explicitFromFeatures.reduce((sum, v) => sum + Math.max(0, Number(v.stock) || 0), 0);
   }
   return Math.max(0, Number(product.stock) || 0);
 }

@@ -19,7 +19,9 @@ import {
   calculatePointsEarned,
   deductProductStockForOrderItem,
   DEFAULT_METRO_DELIVERY_FEE_CLP,
+  encodeSizeVariantsFeature,
   evaluateRedeemablePerks,
+  extractDisplayFeatures,
   formatChileanWhatsAppDigits,
   formatClp,
   formatClpInputValue,
@@ -40,6 +42,7 @@ import {
   isTimeWithinScheduleWindow,
   isVariantInStock,
   isVerifiedAdminEmail,
+  mergeSizeVariantsIntoFeatures,
   normalizeScheduleTime,
   OFFICIAL_WHATSAPP_NUMBER,
   partitionCustomerOrders,
@@ -991,12 +994,13 @@ test('garment size variants enforce explicit customer selection, disable out-of-
     inStockSize.id,
   );
 
-  // Legacy product without explicit variants derives Talla S, Talla M, Talla L deterministically
+  // Legacy product without explicit variants or size feature line derives Talla S, Talla M, Talla L deterministically
   const legacyProduct = {
     ...firstProduct,
     id: 'prod-legacy',
     sku: 'FIO-LEG-01',
     stock: 5,
+    features: ['Tela suave respirable', 'Costuras reforzadas'],
     variants: undefined,
   };
   const derivedSizes = getProductSizeVariants(legacyProduct);
@@ -1009,6 +1013,58 @@ test('garment size variants enforce explicit customer selection, disable out-of-
     derivedSizes.reduce((sum, v) => sum + v.stock, 0),
     5,
   );
+
+  // Cloud Firestore product without top-level variants key parses natural-language "Tallas XS, S, M y L" feature
+  const cloudBlusaProduct = {
+    ...firstProduct,
+    id: 'prod-blusa-casual-formal',
+    sku: 'FIO-BL-001',
+    priceClp: 10990,
+    stock: 6,
+    features: [
+      'Colores: Amarillo Pastel, rosa pastel, blanco y negro',
+      'Cortes princesa que estructuran el torso',
+      'Tallas XS, S, M y L',
+    ],
+    variants: undefined,
+  };
+  const naturalParsed = getProductSizeVariants(cloudBlusaProduct);
+  assert.deepEqual(
+    naturalParsed.map((v) => v.name),
+    ['Talla XS', 'Talla S', 'Talla M', 'Talla L'],
+  );
+  assert.equal(
+    naturalParsed.reduce((sum, v) => sum + v.stock, 0),
+    6,
+  );
+
+  // Encoding per-size stock into features persists 0-stock sizes cleanly without top-level variants field
+  const updatedCloudSizes = updateVariantStockInList(naturalParsed, naturalParsed[3].id, 0);
+  const mergedFeatures = mergeSizeVariantsIntoFeatures(cloudBlusaProduct.features, updatedCloudSizes);
+  assert.ok(mergedFeatures.some((f) => f.startsWith('Tallas y stock:')));
+  assert.equal(extractDisplayFeatures(mergedFeatures).length, 2);
+  assert.equal(
+    encodeSizeVariantsFeature(updatedCloudSizes),
+    'Tallas y stock: Talla XS (2) | Talla S (2) | Talla M (1) | Talla L (0)',
+  );
+
+  const reloadedCloudProduct = {
+    ...cloudBlusaProduct,
+    stock: 5,
+    features: mergedFeatures,
+    variants: undefined,
+  };
+  const parsedReloaded = getProductSizeVariants(reloadedCloudProduct);
+  assert.deepEqual(
+    parsedReloaded.map((v) => ({ name: v.name, stock: v.stock })),
+    [
+      { name: 'Talla XS', stock: 2 },
+      { name: 'Talla S', stock: 2 },
+      { name: 'Talla M', stock: 1 },
+      { name: 'Talla L', stock: 0 },
+    ],
+  );
+  assert.equal(getEffectiveProductStock(reloadedCloudProduct), 5);
 
   // Admin per-size stock update and 1-click out-of-stock / replenish
   const zeroed = updateVariantStockInList(sizes, inStockSize.id, 0);
@@ -1023,4 +1079,5 @@ test('garment size variants enforce explicit customer selection, disable out-of-
   assert.equal(withXl[withXl.length - 1].name, 'Talla XL');
   assert.equal(withXl[withXl.length - 1].stock, 3);
 });
+
 

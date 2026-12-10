@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { AlertCircle, Check, ChevronLeft, ChevronRight, Minus, Plus, ShoppingBag, X } from 'lucide-react';
 import type { Product, ProductVariant } from '../types/store';
 import {
+  extractDisplayFeatures,
   formatClp,
   getEffectiveProductStock,
   getProductSizeVariants,
@@ -303,13 +304,13 @@ export function ProductDetailModal({
                 </div>
               )}
 
-              {product.features.length > 0 && (
+              {extractDisplayFeatures(product.features).length > 0 && (
                 <div className="border-t border-line pt-5">
                   <h3 className="text-xs font-semibold text-ink mb-3">
                     Características principales
                   </h3>
                   <ul className="space-y-2">
-                    {product.features.map((feat, i) => (
+                    {extractDisplayFeatures(product.features).map((feat, i) => (
                       <li key={i} className="flex items-start gap-2.5 text-sm text-ink-secondary">
                         <Check
                           className="w-4 h-4 text-accent-ink shrink-0 mt-0.5"

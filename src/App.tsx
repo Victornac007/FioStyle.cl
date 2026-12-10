@@ -93,6 +93,7 @@ import {
   getCustomerTier,
   getWelcomeDiscountTier,
   LOCAL_ORDER_BACKUPS_STORAGE_KEY,
+  mergeSizeVariantsIntoFeatures,
   resolveEffectiveWhatsAppNumber,
   resolveMetroDeliveryFeeClp,
   SECONDARY_WHATSAPP_NUMBER,
@@ -858,31 +859,46 @@ function StoreApp() {
             onPreviewStorefront={() => setActiveView('store')}
             onSeedCloudStore={() => seedInitialStoreDataAsAdmin(firebaseUser.uid)}
             onSaveProduct={async (payload) => {
-              await saveProductWithCost(firebaseUser.uid, payload);
+              const savedId = await saveProductWithCost(firebaseUser.uid, payload);
+              if (savedId) {
+                setLocalProductOverrides((prev) => {
+                  if (!(savedId in prev)) return prev;
+                  const next = { ...prev };
+                  delete next[savedId];
+                  return next;
+                });
+              }
             }}
             onQuickStockChange={(productId, newStock) =>
               updateProductQuickStock(productId, newStock)
             }
             onUpdateProductVariants={async (product, nextVariants) => {
               const nextStock = nextVariants.reduce((sum, v) => sum + Math.max(0, v.stock), 0);
+              const nextFeatures = mergeSizeVariantsIntoFeatures(product.features, nextVariants);
               setLocalProductOverrides((prev) => ({
                 ...prev,
                 [product.id]: {
                   ...product,
                   stock: nextStock,
+                  features: nextFeatures,
                   variants: nextVariants,
                 },
               }));
-              try {
+              if (cloudProducts.some((cp) => cp.id === product.id)) {
                 await updateProductVariantsAndStock(
                   product.id,
                   nextVariants,
                   product.sku,
                   product.priceClp,
                   product.images.length,
+                  product.features,
                 );
-              } catch {
-                // Keep optimistic local update when running against unseeded fallback catalog
+                setLocalProductOverrides((prev) => {
+                  if (!(product.id in prev)) return prev;
+                  const next = { ...prev };
+                  delete next[product.id];
+                  return next;
+                });
               }
             }}
             onDeleteProduct={(productId) => deleteProductAndCost(productId)}

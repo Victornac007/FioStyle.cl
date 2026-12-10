@@ -46,6 +46,7 @@ import {
   generateRedemptionCode,
   generateSafeId,
   getRecordTimeMs,
+  mergeSizeVariantsIntoFeatures,
   normalizeScheduleTime,
   resolveActiveWhatsAppRoute,
   resolveEffectiveWhatsAppNumber,
@@ -436,7 +437,6 @@ export async function updateCustomerProfile(
 }
 
 export async function checkAdminMembership(uid: string): Promise<boolean> {
-  const path = `admins/${uid}`;
   try {
     const snap = await getDoc(doc(db, 'admins', uid));
     return snap.exists();
@@ -491,6 +491,8 @@ export async function saveProductWithCost(
         : {}),
     }));
 
+  const mergedFeatures = mergeSizeVariantsIntoFeatures(cleanFeatures, cleanVariants);
+
   const effectiveStock =
     cleanVariants.length > 0
       ? cleanVariants.reduce((sum, v) => sum + v.stock, 0)
@@ -506,12 +508,11 @@ export async function saveProductWithCost(
         sku: cleanSku,
         category: clampStr(payload.category, SCHEMA_LIMITS.PRODUCT_CATEGORY_MAX),
         description: clampStr(payload.description, SCHEMA_LIMITS.PRODUCT_DESC_MAX),
-        features: cleanFeatures,
+        features: mergedFeatures,
         priceClp: Math.max(0, Math.round(payload.priceClp)),
         stock: effectiveStock,
         minStock: Math.max(0, Math.round(payload.minStock)),
         images: cleanImages,
-        ...(cleanVariants.length > 0 || payload.hadVariants ? { variants: cleanVariants } : {}),
         featured: Boolean(payload.featured),
         active: Boolean(payload.active),
         updatedAt: serverTimestamp(),
@@ -522,12 +523,11 @@ export async function saveProductWithCost(
         sku: cleanSku,
         category: clampStr(payload.category, SCHEMA_LIMITS.PRODUCT_CATEGORY_MAX),
         description: clampStr(payload.description, SCHEMA_LIMITS.PRODUCT_DESC_MAX),
-        features: cleanFeatures,
+        features: mergedFeatures,
         priceClp: Math.max(0, Math.round(payload.priceClp)),
         stock: effectiveStock,
         minStock: Math.max(0, Math.round(payload.minStock)),
         images: cleanImages,
-        ...(cleanVariants.length > 0 ? { variants: cleanVariants } : {}),
         featured: Boolean(payload.featured),
         active: Boolean(payload.active),
         createdBy: adminUid,
@@ -574,7 +574,8 @@ export async function updateProductVariantsAndStock(
   baseSku: string,
   basePriceClp: number,
   imageCount = 1,
-): Promise<{ variants: ProductVariant[]; stock: number }> {
+  currentFeatures: string[] = [],
+): Promise<{ variants: ProductVariant[]; stock: number; features: string[] }> {
   const path = `products/${productId}`;
   const cleanSku = sanitizeSku(baseSku);
   const safeImageCount = Math.max(1, imageCount);
@@ -593,14 +594,15 @@ export async function updateProductVariantsAndStock(
         : {}),
     }));
   const totalStock = cleanVariants.reduce((sum, v) => sum + v.stock, 0);
+  const mergedFeatures = mergeSizeVariantsIntoFeatures(currentFeatures, cleanVariants);
 
   try {
     await updateDoc(doc(db, 'products', productId), {
-      variants: cleanVariants,
+      features: mergedFeatures,
       stock: totalStock,
       updatedAt: serverTimestamp(),
     });
-    return { variants: cleanVariants, stock: totalStock };
+    return { variants: cleanVariants, stock: totalStock, features: mergedFeatures };
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -866,9 +868,12 @@ export async function updateOrderStatusAsAdmin(
         const product = products.find((p) => p.id === item.productId);
         if (product) {
           const { nextStock, nextVariants } = deductProductStockForOrderItem(product, item);
+          const nextFeatures = nextVariants
+            ? mergeSizeVariantsIntoFeatures(product.features || [], nextVariants)
+            : product.features || [];
           await updateDoc(doc(db, 'products', product.id), {
             stock: nextStock,
-            ...(nextVariants ? { variants: nextVariants } : {}),
+            features: nextFeatures,
             updatedAt: serverTimestamp(),
           });
         }
@@ -1038,9 +1043,10 @@ export async function seedInitialStoreDataAsAdmin(adminUid: string): Promise<voi
     });
 
     for (const product of SEED_PRODUCTS) {
-      const { id, ...rest } = product;
+      const { id, variants, ...rest } = product;
       batch.set(doc(db, 'products', id), {
         ...rest,
+        features: mergeSizeVariantsIntoFeatures(rest.features, variants || []),
         createdBy: adminUid,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
