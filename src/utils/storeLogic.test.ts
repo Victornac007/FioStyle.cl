@@ -33,10 +33,12 @@ import {
   getNextCustomerTierProgress,
   getPreferredRawWhatsAppUrl,
   getPreferredWhatsAppUrl,
+  getProductSizeVariants,
   getRecordTimeMs,
   getWelcomeDiscountTier,
   isMobileDevice,
   isTimeWithinScheduleWindow,
+  isVariantInStock,
   isVerifiedAdminEmail,
   normalizeScheduleTime,
   OFFICIAL_WHATSAPP_NUMBER,
@@ -45,9 +47,13 @@ import {
   resolveActiveWhatsAppRoute,
   resolveCatalogViewMode,
   resolveEffectiveWhatsAppNumber,
+  resolveExplicitlySelectedVariant,
   resolveMetroDeliveryFeeClp,
   resolveSelectedVariant,
   SECONDARY_WHATSAPP_NUMBER,
+  STANDARD_GARMENT_SIZES,
+  updateVariantStockInList,
+  upsertStandardSizeVariant,
   USACH_DELIVERY_LABEL,
   validateCheckoutForm,
 } from './storeLogic';
@@ -953,8 +959,68 @@ test('appendLocalOrderBackup stores deduplicated bounded order backups safely', 
   assert.equal(parsedThird[1].orderNumber, 'FIO-1002');
 });
 
+test('garment size variants enforce explicit customer selection, disable out-of-stock sizes, and support admin stock updates', () => {
+  assert.ok(STANDARD_GARMENT_SIZES.includes('Talla S'));
+  assert.ok(STANDARD_GARMENT_SIZES.includes('Talla M'));
+  assert.ok(STANDARD_GARMENT_SIZES.includes('Talla L'));
 
+  const firstProduct = SEED_PRODUCTS[0];
+  const sizes = getProductSizeVariants(firstProduct);
+  assert.ok(sizes.length >= 3);
 
+  const inStockSize = sizes.find((v) => v.stock > 0);
+  const outOfStockSize = sizes.find((v) => v.stock === 0);
+  assert.ok(inStockSize, 'Expected at least one in-stock size variant');
+  assert.ok(outOfStockSize, 'Expected at least one out-of-stock (0 stock) size variant');
 
+  assert.equal(isVariantInStock(inStockSize), true);
+  assert.equal(isVariantInStock(outOfStockSize), false);
+  assert.equal(isVariantInStock(null), false);
 
+  // Customer must explicitly select a size: null/empty selection returns null
+  assert.equal(resolveExplicitlySelectedVariant(firstProduct, null), null);
+  assert.equal(resolveExplicitlySelectedVariant(firstProduct, undefined), null);
+  assert.equal(resolveExplicitlySelectedVariant(firstProduct, ''), null);
+
+  // Selecting an out-of-stock size is rejected (returns null)
+  assert.equal(resolveExplicitlySelectedVariant(firstProduct, outOfStockSize.id), null);
+
+  // Selecting an available size resolves that exact size variant
+  assert.equal(
+    resolveExplicitlySelectedVariant(firstProduct, inStockSize.id)?.id,
+    inStockSize.id,
+  );
+
+  // Legacy product without explicit variants derives Talla S, Talla M, Talla L deterministically
+  const legacyProduct = {
+    ...firstProduct,
+    id: 'prod-legacy',
+    sku: 'FIO-LEG-01',
+    stock: 5,
+    variants: undefined,
+  };
+  const derivedSizes = getProductSizeVariants(legacyProduct);
+  assert.equal(derivedSizes.length, 3);
+  assert.deepEqual(
+    derivedSizes.map((v) => v.name),
+    ['Talla S', 'Talla M', 'Talla L'],
+  );
+  assert.equal(
+    derivedSizes.reduce((sum, v) => sum + v.stock, 0),
+    5,
+  );
+
+  // Admin per-size stock update and 1-click out-of-stock / replenish
+  const zeroed = updateVariantStockInList(sizes, inStockSize.id, 0);
+  assert.equal(zeroed.find((v) => v.id === inStockSize.id)?.stock, 0);
+
+  const replenished = updateVariantStockInList(zeroed, outOfStockSize.id, 4);
+  assert.equal(replenished.find((v) => v.id === outOfStockSize.id)?.stock, 4);
+
+  // Admin upsert standard size variant
+  const withXl = upsertStandardSizeVariant(sizes, 'Talla XL', firstProduct.sku, firstProduct.priceClp, 3);
+  assert.equal(withXl.length, sizes.length + 1);
+  assert.equal(withXl[withXl.length - 1].name, 'Talla XL');
+  assert.equal(withXl[withXl.length - 1].stock, 3);
+});
 

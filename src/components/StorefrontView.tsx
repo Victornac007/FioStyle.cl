@@ -28,9 +28,10 @@ import {
   getEffectiveProductPriceRange,
   getEffectiveProductStock,
   getHeroSlotPair,
+  getProductSizeVariants,
   resolveCatalogViewMode,
+  resolveExplicitlySelectedVariant,
   resolveMetroDeliveryFeeClp,
-  resolveSelectedVariant,
 } from '../utils/storeLogic';
 import { SafeImage } from './SafeImage';
 
@@ -42,7 +43,7 @@ interface StorefrontViewProps {
   activeTheme: StoreThemeId;
   isAuthenticated: boolean;
   userProfile: UserProfile | null;
-  onSelectProduct: (product: Product) => void;
+  onSelectProduct: (product: Product, initialVariantId?: string | null) => void;
   onQuickAdd: (product: Product, variant?: ProductVariant | null) => void;
   onOpenAccount: () => void;
 }
@@ -73,6 +74,7 @@ export function StorefrontView({
     }
   });
   const [selectedVariantsByProduct, setSelectedVariantsByProduct] = useState<Record<string, string>>({});
+  const [sizePromptByProduct, setSizePromptByProduct] = useState<Record<string, boolean>>({});
   const [selectedIgPost, setSelectedIgPost] = useState<InstagramPost | null>(null);
   const [heroTick, setHeroTick] = useState(0);
 
@@ -606,11 +608,11 @@ export function StorefrontView({
             }
           >
             {filteredProducts.map((product) => {
-              const variants = product.variants ?? [];
-              const activeVariant =
-                variants.length > 0
-                  ? resolveSelectedVariant(product, selectedVariantsByProduct[product.id])
-                  : null;
+              const variants = getProductSizeVariants(product);
+              const activeVariant = resolveExplicitlySelectedVariant(
+                product,
+                selectedVariantsByProduct[product.id],
+              );
               const displayImage =
                 activeVariant &&
                 typeof activeVariant.imageIndex === 'number' &&
@@ -623,10 +625,10 @@ export function StorefrontView({
                 : priceRange.hasRange
                   ? `Desde ${formatClp(priceRange.minPriceClp)}`
                   : formatClp(product.priceClp);
-              const effectiveStock = activeVariant
-                ? activeVariant.stock
-                : getEffectiveProductStock(product);
-              const outOfStock = effectiveStock <= 0;
+              const totalStock = getEffectiveProductStock(product);
+              const effectiveStock = activeVariant ? activeVariant.stock : totalStock;
+              const allSizesOutOfStock = totalStock <= 0 || variants.every((v) => v.stock <= 0);
+              const showSizePrompt = Boolean(sizePromptByProduct[product.id]) && !activeVariant;
               const isCompact = catalogViewMode === 'compact';
 
               return (
@@ -642,7 +644,7 @@ export function StorefrontView({
                   <div>
                     <button
                       type="button"
-                      onClick={() => onSelectProduct(product)}
+                      onClick={() => onSelectProduct(product, activeVariant?.id ?? null)}
                       aria-label={`Ver detalles y carrusel de ${product.title}`}
                       className="block w-full aspect-[3/4] bg-surface overflow-hidden text-left cursor-pointer"
                     >
@@ -667,11 +669,13 @@ export function StorefrontView({
                         <span className="truncate">
                           {product.category}
                           <span aria-hidden="true"> · </span>
-                          {outOfStock
+                          {allSizesOutOfStock
                             ? 'Agotado'
-                            : effectiveStock <= product.minStock
-                              ? `Últ. ${effectiveStock}`
-                              : `${effectiveStock} disp.`}
+                            : activeVariant
+                              ? `${activeVariant.name} (${effectiveStock} disp.)`
+                              : effectiveStock <= product.minStock
+                                ? `Últ. ${effectiveStock}`
+                                : `${effectiveStock} disp.`}
                         </span>
                         {!isCompact && product.images.length > 1 && (
                           <span className="font-mono text-[11px] text-subtle shrink-0">
@@ -687,7 +691,7 @@ export function StorefrontView({
                       >
                         <button
                           type="button"
-                          onClick={() => onSelectProduct(product)}
+                          onClick={() => onSelectProduct(product, activeVariant?.id ?? null)}
                           className="text-left hover:text-accent-ink hover:underline underline-offset-4 cursor-pointer"
                         >
                           {product.title}
@@ -702,29 +706,60 @@ export function StorefrontView({
 
                       {variants.length > 0 && (
                         <div className={isCompact ? 'mt-2 space-y-1.5' : 'mt-3.5 space-y-1.5'}>
+                          <div className="flex items-center justify-between gap-1 text-[11px]">
+                            <span
+                              className={
+                                showSizePrompt
+                                  ? 'font-semibold text-error'
+                                  : 'font-medium text-muted'
+                              }
+                            >
+                              {showSizePrompt
+                                ? 'Selecciona una talla:'
+                                : activeVariant
+                                  ? `Talla: ${activeVariant.name}`
+                                  : 'Elige talla:'}
+                            </span>
+                          </div>
                           <div className="flex flex-wrap items-center gap-1.5">
                             {variants.map((variant) => {
                               const isSelected = activeVariant?.id === variant.id;
+                              const variantOut = variant.stock <= 0;
                               return (
                                 <button
                                   key={variant.id}
                                   type="button"
                                   data-testid={`card-variant-${product.id}-${variant.id}`}
+                                  disabled={variantOut}
+                                  aria-disabled={variantOut}
                                   aria-pressed={isSelected}
-                                  aria-label={`Elegir variante ${variant.name} de ${product.title}`}
-                                  onClick={() =>
+                                  aria-label={
+                                    variantOut
+                                      ? `${variant.name} de ${product.title} (Sin stock)`
+                                      : `Elegir talla ${variant.name} de ${product.title}`
+                                  }
+                                  onClick={() => {
+                                    if (variantOut) return;
                                     setSelectedVariantsByProduct((prev) => ({
                                       ...prev,
                                       [product.id]: variant.id,
-                                    }))
-                                  }
-                                  className={`inline-flex items-center gap-1.5 border transition-colors cursor-pointer ${
+                                    }));
+                                    setSizePromptByProduct((prev) => {
+                                      if (!prev[product.id]) return prev;
+                                      const next = { ...prev };
+                                      delete next[product.id];
+                                      return next;
+                                    });
+                                  }}
+                                  className={`inline-flex items-center gap-1.5 border transition-colors ${
                                     isCompact ? 'px-1.5 py-1 text-[11px]' : 'px-2.5 py-1 text-xs'
                                   } ${
-                                    isSelected
-                                      ? 'border-primary bg-primary text-on-primary'
-                                      : 'border-line bg-canvas text-ink hover:border-primary'
-                                  } ${variant.stock <= 0 ? 'opacity-50' : ''}`}
+                                    variantOut
+                                      ? 'border-line-soft bg-surface text-subtle opacity-40 cursor-not-allowed'
+                                      : isSelected
+                                        ? 'border-primary bg-primary text-on-primary cursor-pointer'
+                                        : 'border-line bg-canvas text-ink hover:border-primary cursor-pointer'
+                                  }`}
                                 >
                                   {variant.colorHex && (
                                     <svg
@@ -742,13 +777,29 @@ export function StorefrontView({
                                       />
                                     </svg>
                                   )}
-                                  <span className={isCompact ? 'max-w-[82px] truncate' : ''}>
+                                  <span
+                                    className={`${isCompact ? 'max-w-[92px] truncate' : ''} ${
+                                      variantOut ? 'line-through' : ''
+                                    }`}
+                                  >
                                     {variant.name}
                                   </span>
+                                  {variantOut && !isCompact && (
+                                    <span className="text-[10px] font-normal">(Agotado)</span>
+                                  )}
                                 </button>
                               );
                             })}
                           </div>
+                          {showSizePrompt && (
+                            <p
+                              role="alert"
+                              data-testid={`card-size-prompt-${product.id}`}
+                              className="text-[11px] font-medium text-error"
+                            >
+                              Elige una talla disponible antes de agregar a la bolsa.
+                            </p>
+                          )}
                         </div>
                       )}
                     </div>
@@ -771,7 +822,7 @@ export function StorefrontView({
                       {!isCompact && (
                         <button
                           type="button"
-                          onClick={() => onSelectProduct(product)}
+                          onClick={() => onSelectProduct(product, activeVariant?.id ?? null)}
                           className="px-3 py-2 text-xs font-medium text-muted hover:text-ink transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                         >
                           Detalles
@@ -779,8 +830,24 @@ export function StorefrontView({
                       )}
                       <button
                         type="button"
-                        disabled={outOfStock}
-                        onClick={() => onQuickAdd(product, activeVariant)}
+                        data-testid={`card-quick-add-${product.id}`}
+                        disabled={allSizesOutOfStock}
+                        onClick={() => {
+                          if (!activeVariant) {
+                            setSizePromptByProduct((prev) => ({
+                              ...prev,
+                              [product.id]: true,
+                            }));
+                            return;
+                          }
+                          setSizePromptByProduct((prev) => {
+                            if (!prev[product.id]) return prev;
+                            const next = { ...prev };
+                            delete next[product.id];
+                            return next;
+                          });
+                          onQuickAdd(product, activeVariant);
+                        }}
                         aria-label={`Agregar ${product.title}${
                           activeVariant ? ` (${activeVariant.name})` : ''
                         } a la bolsa`}
@@ -789,7 +856,13 @@ export function StorefrontView({
                         }`}
                       >
                         <Plus className="w-3.5 h-3.5" />
-                        <span>{outOfStock ? 'Agotado' : 'Agregar'}</span>
+                        <span>
+                          {allSizesOutOfStock
+                            ? 'Agotado'
+                            : activeVariant
+                              ? 'Agregar'
+                              : 'Elegir talla'}
+                        </span>
                       </button>
                     </div>
                   </div>

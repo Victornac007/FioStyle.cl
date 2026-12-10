@@ -568,6 +568,44 @@ export async function updateProductQuickStock(
   }
 }
 
+export async function updateProductVariantsAndStock(
+  productId: string,
+  variants: ProductVariant[],
+  baseSku: string,
+  basePriceClp: number,
+  imageCount = 1,
+): Promise<{ variants: ProductVariant[]; stock: number }> {
+  const path = `products/${productId}`;
+  const cleanSku = sanitizeSku(baseSku);
+  const safeImageCount = Math.max(1, imageCount);
+  const cleanVariants: ProductVariant[] = variants
+    .filter((v) => clampStr(v.name, 60).length > 0)
+    .slice(0, SCHEMA_LIMITS.PRODUCT_VARIANTS_MAX)
+    .map((v, idx) => ({
+      id: v.id || generateSafeId('var'),
+      name: clampStr(v.name, 60),
+      sku: sanitizeSku(v.sku || `${cleanSku}-T${idx + 1}`),
+      priceClp: Math.max(0, Math.round(Number(v.priceClp) || basePriceClp)),
+      stock: Math.max(0, Math.round(Number(v.stock) || 0)),
+      ...(v.colorHex && /^#[0-9A-Fa-f]{6}$/.test(v.colorHex) ? { colorHex: v.colorHex } : {}),
+      ...(typeof v.imageIndex === 'number' && v.imageIndex >= 0 && v.imageIndex < safeImageCount
+        ? { imageIndex: Math.trunc(v.imageIndex) }
+        : {}),
+    }));
+  const totalStock = cleanVariants.reduce((sum, v) => sum + v.stock, 0);
+
+  try {
+    await updateDoc(doc(db, 'products', productId), {
+      variants: cleanVariants,
+      stock: totalStock,
+      updatedAt: serverTimestamp(),
+    });
+    return { variants: cleanVariants, stock: totalStock };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
 export async function deleteProductAndCost(productId: string): Promise<void> {
   const path = `products/${productId}`;
   try {

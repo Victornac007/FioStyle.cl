@@ -37,6 +37,7 @@ import {
   generateSafeId,
   getEffectiveProductStock,
   getPreferredRawWhatsAppUrl,
+  getProductSizeVariants,
   getRecordTimeMs,
   isMobileDevice,
   normalizeScheduleTime,
@@ -44,6 +45,9 @@ import {
   resolveEffectiveWhatsAppNumber,
   resolveMetroDeliveryFeeClp,
   SECONDARY_WHATSAPP_NUMBER,
+  STANDARD_GARMENT_SIZES,
+  updateVariantStockInList,
+  upsertStandardSizeVariant,
 } from '../../utils/storeLogic';
 import { ClpAmountInput } from '../ClpAmountInput';
 import { SafeImage } from '../SafeImage';
@@ -94,6 +98,7 @@ interface AdminDashboardProps {
     active: boolean;
   }) => Promise<void>;
   onQuickStockChange: (productId: string, newStock: number) => Promise<void>;
+  onUpdateProductVariants: (product: Product, nextVariants: ProductVariant[]) => Promise<void>;
   onDeleteProduct: (productId: string) => Promise<void>;
   onUpdateOrderStatus: (order: Order, status: OrderStatus) => Promise<void>;
   onUpdateBagStatus: (bagId: string, status: ShoppingBagStatus) => Promise<void>;
@@ -131,6 +136,7 @@ export function AdminDashboard({
   onSeedCloudStore,
   onSaveProduct,
   onQuickStockChange,
+  onUpdateProductVariants,
   onDeleteProduct,
   onUpdateOrderStatus,
   onUpdateBagStatus,
@@ -150,6 +156,8 @@ export function AdminDashboard({
   );
   const [showProductForm, setShowProductForm] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [expandedSizeProductId, setExpandedSizeProductId] = useState<string | null>(null);
+  const [customSizeDrafts, setCustomSizeDrafts] = useState<Record<string, string>>({});
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [seeding, setSeeding] = useState(false);
   const [savingTheme, setSavingTheme] = useState(false);
@@ -644,7 +652,7 @@ export function AdminDashboard({
                   <th className="py-3.5 px-4 font-medium">Categoría / SKU</th>
                   <th className="py-3.5 px-4 font-medium text-right">Precio</th>
                   <th className="py-3.5 px-4 font-medium text-right">Costo</th>
-                  <th className="py-3.5 px-4 font-medium text-center">Stock</th>
+                  <th className="py-3.5 px-4 font-medium">Tallas y stock por talla</th>
                   <th className="py-3.5 px-4 font-medium text-right">Acciones</th>
                 </tr>
               </thead>
@@ -652,10 +660,13 @@ export function AdminDashboard({
                 {products.map((product) => {
                   const cost = productCosts[product.id]?.unitCostClp ?? 0;
                   const effectiveStock = getEffectiveProductStock(product);
-                  const variantCount = product.variants?.length ?? 0;
+                  const sizeVariants = getProductSizeVariants(product);
                   const lowStock = effectiveStock <= product.minStock;
+                  const isSizeEditorOpen = expandedSizeProductId === product.id;
+                  const customDraft = customSizeDrafts[product.id] ?? '';
+
                   return (
-                    <tr key={product.id} className="hover:bg-canvas/60">
+                    <tr key={product.id} className="hover:bg-canvas/60 align-top">
                       <td className="py-3.5 px-4">
                         <div className="flex items-center gap-3">
                           <div className="w-11 h-14 bg-surface shrink-0 overflow-hidden">
@@ -668,9 +679,7 @@ export function AdminDashboard({
                           <div>
                             <p className="font-medium text-ink">{product.title}</p>
                             <p className="text-xs text-muted">
-                              {product.images.length} fotos
-                              {variantCount > 0 ? ` · ${variantCount} variantes` : ''}
-                              {' · '}
+                              {product.images.length} fotos · {sizeVariants.length} tallas ·{' '}
                               {product.active ? 'Visible' : 'Oculto'}
                             </p>
                           </div>
@@ -687,52 +696,199 @@ export function AdminDashboard({
                         {formatClp(cost)}
                       </td>
                       <td className="py-3.5 px-4">
-                        <div className="flex flex-col items-center gap-1">
-                          {variantCount > 0 ? (
+                        <div className="space-y-2 min-w-[260px]">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-xs font-mono text-ink">
+                              Total: <strong>{effectiveStock}</strong> uds
+                            </span>
                             <button
                               type="button"
-                              onClick={() => {
-                                setEditingProduct(product);
-                                setShowProductForm(true);
-                              }}
-                              className="px-2.5 py-1 border border-line text-xs font-mono tabular-nums text-ink hover:border-primary hover:text-accent-ink transition-colors cursor-pointer"
+                              onClick={() =>
+                                setExpandedSizeProductId((prev) =>
+                                  prev === product.id ? null : product.id,
+                                )
+                              }
+                              className="text-[11px] font-medium text-accent-ink hover:underline cursor-pointer"
                             >
-                              {effectiveStock} uds ({variantCount} var.)
+                              {isSizeEditorOpen ? 'Cerrar tallas' : '+ Agregar / quitar tallas'}
                             </button>
-                          ) : (
-                            <div className="inline-flex items-center border border-line">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  void onQuickStockChange(
-                                    product.id,
-                                    Math.max(0, effectiveStock - 1),
-                                  )
-                                }
-                                aria-label={`Restar 1 al stock de ${product.title}`}
-                                className="px-2 py-1 text-ink hover:bg-surface cursor-pointer"
-                              >
-                                <Minus className="w-3 h-3" />
-                              </button>
-                              <span className="px-3 font-mono text-xs tabular-nums text-ink">
-                                {effectiveStock}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  void onQuickStockChange(product.id, effectiveStock + 1)
-                                }
-                                aria-label={`Sumar 1 al stock de ${product.title}`}
-                                className="px-2 py-1 text-ink hover:bg-surface cursor-pointer"
-                              >
-                                <Plus className="w-3 h-3" />
-                              </button>
+                          </div>
+
+                          <div className="flex flex-wrap gap-1.5">
+                            {sizeVariants.map((variant) => {
+                              const outOfStock = variant.stock <= 0;
+                              return (
+                                <div
+                                  key={variant.id}
+                                  className={`inline-flex items-center gap-1 border px-2 py-1 text-xs transition-opacity ${
+                                    outOfStock
+                                      ? 'border-line bg-surface/60 text-muted opacity-65'
+                                      : 'border-input bg-canvas text-ink'
+                                  }`}
+                                >
+                                  <span
+                                    className={`font-medium ${outOfStock ? 'line-through' : ''}`}
+                                  >
+                                    {variant.name}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const next = updateVariantStockInList(
+                                        sizeVariants,
+                                        variant.id,
+                                        Math.max(0, variant.stock - 1),
+                                      );
+                                      void onUpdateProductVariants(product, next);
+                                    }}
+                                    aria-label={`Restar stock a ${variant.name} de ${product.title}`}
+                                    className="px-1 text-muted hover:text-ink cursor-pointer"
+                                  >
+                                    <Minus className="w-3 h-3" />
+                                  </button>
+                                  <span className="font-mono tabular-nums font-semibold px-0.5">
+                                    {variant.stock}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const next = updateVariantStockInList(
+                                        sizeVariants,
+                                        variant.id,
+                                        variant.stock + 1,
+                                      );
+                                      void onUpdateProductVariants(product, next);
+                                    }}
+                                    aria-label={`Sumar stock a ${variant.name} de ${product.title}`}
+                                    className="px-1 text-muted hover:text-ink cursor-pointer"
+                                  >
+                                    <Plus className="w-3 h-3" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const nextStock = outOfStock ? 3 : 0;
+                                      const next = updateVariantStockInList(
+                                        sizeVariants,
+                                        variant.id,
+                                        nextStock,
+                                      );
+                                      void onUpdateProductVariants(product, next);
+                                      notify(
+                                        nextStock === 0
+                                          ? `Talla "${variant.name}" de ${product.title} marcada sin stock (aparecerá opaca y deshabilitada).`
+                                          : `Talla "${variant.name}" de ${product.title} repuesta (+3 uds).`,
+                                      );
+                                    }}
+                                    title={
+                                      outOfStock
+                                        ? 'Reponer 3 unidades de esta talla'
+                                        : 'Marcar talla agotada (0 stock)'
+                                    }
+                                    className={`ml-0.5 px-1.5 py-0.5 text-[10px] font-medium border cursor-pointer ${
+                                      outOfStock
+                                        ? 'border-line-accent bg-accent-soft text-accent-ink'
+                                        : 'border-line bg-surface text-muted hover:text-error'
+                                    }`}
+                                  >
+                                    {outOfStock ? 'Reponer' : 'Agotar'}
+                                  </button>
+                                </div>
+                              );
+                            })}
+                          </div>
+
+                          {isSizeEditorOpen && (
+                            <div className="p-2.5 bg-canvas border border-line space-y-2">
+                              <p className="text-[11px] text-muted">
+                                Activa o desactiva tallas rápidas para <strong>{product.title}</strong>:
+                              </p>
+                              <div className="flex flex-wrap gap-1">
+                                {STANDARD_GARMENT_SIZES.map((sizeLabel) => {
+                                  const existing = sizeVariants.find(
+                                    (v) =>
+                                      v.name.trim().toLowerCase() ===
+                                      sizeLabel.trim().toLowerCase(),
+                                  );
+                                  return (
+                                    <button
+                                      key={sizeLabel}
+                                      type="button"
+                                      onClick={() => {
+                                        if (existing) {
+                                          if (sizeVariants.length <= 1) {
+                                            notify('La prenda debe mantener al menos 1 talla.');
+                                            return;
+                                          }
+                                          const filtered = sizeVariants.filter(
+                                            (v) => v.id !== existing.id,
+                                          );
+                                          void onUpdateProductVariants(product, filtered);
+                                        } else {
+                                          const added = upsertStandardSizeVariant(
+                                            sizeVariants,
+                                            sizeLabel,
+                                            product.sku,
+                                            product.priceClp,
+                                            2,
+                                          );
+                                          void onUpdateProductVariants(product, added);
+                                        }
+                                      }}
+                                      className={`px-2 py-1 text-[11px] font-medium border cursor-pointer ${
+                                        existing
+                                          ? 'bg-primary text-on-primary border-primary'
+                                          : 'bg-card text-ink border-input hover:border-primary'
+                                      }`}
+                                    >
+                                      {existing ? `✓ ${sizeLabel}` : `+ ${sizeLabel}`}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                              <div className="flex items-center gap-1.5 pt-1">
+                                <input
+                                  type="text"
+                                  value={customDraft}
+                                  onChange={(e) =>
+                                    setCustomSizeDrafts((prev) => ({
+                                      ...prev,
+                                      [product.id]: e.target.value,
+                                    }))
+                                  }
+                                  placeholder="Ej: Color / Talla M"
+                                  className="px-2 py-1 text-xs border border-input bg-card text-ink flex-1 min-w-0"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const label = customDraft.trim();
+                                    if (!label) return;
+                                    const added = upsertStandardSizeVariant(
+                                      sizeVariants,
+                                      label,
+                                      product.sku,
+                                      product.priceClp,
+                                      2,
+                                    );
+                                    void onUpdateProductVariants(product, added);
+                                    setCustomSizeDrafts((prev) => ({
+                                      ...prev,
+                                      [product.id]: '',
+                                    }));
+                                  }}
+                                  className="px-2.5 py-1 text-xs font-medium bg-primary text-on-primary cursor-pointer shrink-0"
+                                >
+                                  Añadir talla
+                                </button>
+                              </div>
                             </div>
                           )}
+
                           {lowStock && (
                             <span className="inline-flex items-center gap-1 text-[11px] text-warning">
                               <AlertTriangle className="w-3 h-3" />
-                              Stock bajo (mín. {product.minStock})
+                              Stock total bajo (mín. {product.minStock})
                             </span>
                           )}
                         </div>

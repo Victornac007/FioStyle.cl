@@ -1,32 +1,39 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Check, ChevronLeft, ChevronRight, Minus, Plus, ShoppingBag, X } from 'lucide-react';
+import { AlertCircle, Check, ChevronLeft, ChevronRight, Minus, Plus, ShoppingBag, X } from 'lucide-react';
 import type { Product, ProductVariant } from '../types/store';
 import {
   formatClp,
   getEffectiveProductStock,
-  resolveSelectedVariant,
+  getProductSizeVariants,
+  resolveExplicitlySelectedVariant,
 } from '../utils/storeLogic';
 import { SafeImage } from './SafeImage';
 
 interface ProductDetailModalProps {
   product: Product | null;
+  initialVariantId?: string | null;
   onClose: () => void;
   onAddToCart: (product: Product, quantity: number, variant?: ProductVariant | null) => void;
 }
 
 export function ProductDetailModal({
   product,
+  initialVariantId = null,
   onClose,
   onAddToCart,
 }: ProductDetailModalProps) {
   const [slideIndex, setSlideIndex] = useState(0);
   const [quantity, setQuantity] = useState(1);
   const [selectedVariantId, setSelectedVariantId] = useState<string | null>(null);
+  const [sizeSelectionError, setSizeSelectionError] = useState(false);
 
   useEffect(() => {
-    const initialVariant = product ? resolveSelectedVariant(product) : null;
+    const initialVariant = product
+      ? resolveExplicitlySelectedVariant(product, initialVariantId)
+      : null;
     setSelectedVariantId(initialVariant?.id ?? null);
+    setSizeSelectionError(false);
     setSlideIndex(
       initialVariant &&
         typeof initialVariant.imageIndex === 'number' &&
@@ -37,7 +44,7 @@ export function ProductDetailModal({
         : 0,
     );
     setQuantity(1);
-  }, [product?.id]);
+  }, [product?.id, initialVariantId]);
 
   useEffect(() => {
     if (!product) return;
@@ -58,13 +65,13 @@ export function ProductDetailModal({
 
   const images = product.images.length > 0 ? product.images : [''];
   const currentImage = images[Math.min(slideIndex, images.length - 1)];
-  const variants = product.variants ?? [];
-  const activeVariant =
-    variants.length > 0 ? resolveSelectedVariant(product, selectedVariantId) : null;
+  const variants = getProductSizeVariants(product);
+  const activeVariant = resolveExplicitlySelectedVariant(product, selectedVariantId);
+  const totalProductStock = getEffectiveProductStock(product);
+  const allSizesOutOfStock = totalProductStock <= 0 || variants.every((v) => v.stock <= 0);
   const effectivePrice = activeVariant ? activeVariant.priceClp : product.priceClp;
-  const effectiveStock = activeVariant ? activeVariant.stock : getEffectiveProductStock(product);
+  const effectiveStock = activeVariant ? activeVariant.stock : totalProductStock;
   const effectiveSku = activeVariant?.sku || product.sku;
-  const outOfStock = effectiveStock <= 0;
 
   return (
     <AnimatePresence>
@@ -173,16 +180,23 @@ export function ProductDetailModal({
                 <span aria-hidden="true">·</span>
                 <span className="font-mono">{effectiveSku}</span>
                 <span aria-hidden="true">·</span>
-                <span className={outOfStock ? 'text-error font-medium' : 'text-accent-ink font-medium'}>
-                  {outOfStock
+                <span
+                  className={
+                    allSizesOutOfStock ? 'text-error font-medium' : 'text-accent-ink font-medium'
+                  }
+                >
+                  {allSizesOutOfStock
                     ? 'Agotado'
-                    : effectiveStock <= product.minStock
-                      ? `Últimas ${effectiveStock} uds`
-                      : `${effectiveStock} disponibles`}
+                    : activeVariant
+                      ? `${activeVariant.stock} disponibles en ${activeVariant.name}`
+                      : `${totalProductStock} disponibles en total`}
                 </span>
               </div>
 
-              <h2 id="pdp-title" className="font-serif text-3xl sm:text-4xl font-medium text-ink mb-3 leading-tight">
+              <h2
+                id="pdp-title"
+                className="font-serif text-3xl sm:text-4xl font-medium text-ink mb-3 leading-tight"
+              >
                 {product.title}
               </h2>
 
@@ -190,18 +204,30 @@ export function ProductDetailModal({
                 {formatClp(effectivePrice)}
               </p>
 
-              <p className="text-sm text-muted leading-relaxed mb-6">
-                {product.description}
-              </p>
+              <p className="text-sm text-muted leading-relaxed mb-6">{product.description}</p>
 
               {variants.length > 0 && (
-                <div className="border-t border-line pt-5 mb-6 space-y-2.5">
+                <div
+                  data-testid="pdp-size-selector"
+                  className={`border-t border-line pt-5 mb-6 space-y-2.5 ${
+                    sizeSelectionError && !activeVariant
+                      ? 'p-3.5 bg-error/10 border border-error/40'
+                      : ''
+                  }`}
+                >
                   <div className="flex items-center justify-between text-xs">
-                    <span className="font-semibold text-ink">Variante / Talla</span>
-                    {activeVariant && (
-                      <span className="text-muted">{activeVariant.name}</span>
+                    <span className="font-semibold text-ink">
+                      Selecciona tu talla <span className="text-accent-ink">*</span>
+                    </span>
+                    {activeVariant ? (
+                      <span className="text-accent-ink font-medium">
+                        Seleccionada: {activeVariant.name} ({activeVariant.stock} disp.)
+                      </span>
+                    ) : (
+                      <span className="text-muted">Elige una talla disponible</span>
                     )}
                   </div>
+
                   <div className="flex flex-wrap gap-2">
                     {variants.map((variant) => {
                       const isSelected = activeVariant?.id === variant.id;
@@ -210,8 +236,14 @@ export function ProductDetailModal({
                         <button
                           key={variant.id}
                           type="button"
+                          data-testid={`pdp-size-option-${variant.id}`}
+                          disabled={variantOut}
+                          aria-disabled={variantOut}
+                          aria-pressed={isSelected}
                           onClick={() => {
+                            if (variantOut) return;
                             setSelectedVariantId(variant.id);
+                            setSizeSelectionError(false);
                             setQuantity(1);
                             if (
                               typeof variant.imageIndex === 'number' &&
@@ -221,12 +253,13 @@ export function ProductDetailModal({
                               setSlideIndex(variant.imageIndex);
                             }
                           }}
-                          aria-pressed={isSelected}
-                          className={`inline-flex items-center gap-2 px-3 py-2 text-xs font-medium border transition-colors cursor-pointer ${
-                            isSelected
-                              ? 'border-primary bg-primary text-on-primary'
-                              : 'border-line bg-canvas text-ink hover:border-primary'
-                          } ${variantOut ? 'opacity-60' : ''}`}
+                          className={`inline-flex items-center gap-2 px-3 py-2 text-xs font-medium border transition-colors ${
+                            variantOut
+                              ? 'border-line-soft bg-surface text-subtle opacity-40 cursor-not-allowed'
+                              : isSelected
+                                ? 'border-primary bg-primary text-on-primary cursor-pointer'
+                                : 'border-line bg-canvas text-ink hover:border-primary cursor-pointer'
+                          }`}
                         >
                           {variant.colorHex && (
                             <svg
@@ -244,14 +277,29 @@ export function ProductDetailModal({
                               />
                             </svg>
                           )}
-                          <span>{variant.name}</span>
-                          {variantOut && (
-                            <span className="text-[10px] opacity-80">(Agotado)</span>
+                          <span className={variantOut ? 'line-through' : ''}>{variant.name}</span>
+                          {variantOut ? (
+                            <span className="text-[10px] font-normal">(Sin stock)</span>
+                          ) : (
+                            <span className="text-[10px] font-mono opacity-80 tabular-nums">
+                              ({variant.stock})
+                            </span>
                           )}
                         </button>
                       );
                     })}
                   </div>
+
+                  {sizeSelectionError && !activeVariant && (
+                    <p
+                      role="alert"
+                      data-testid="pdp-size-error"
+                      className="flex items-center gap-1.5 text-xs font-medium text-error pt-1"
+                    >
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                      <span>Por favor selecciona la talla que deseas antes de agregar a la bolsa.</span>
+                    </p>
+                  )}
                 </div>
               )}
 
@@ -263,7 +311,10 @@ export function ProductDetailModal({
                   <ul className="space-y-2">
                     {product.features.map((feat, i) => (
                       <li key={i} className="flex items-start gap-2.5 text-sm text-ink-secondary">
-                        <Check className="w-4 h-4 text-accent-ink shrink-0 mt-0.5" strokeWidth={2} />
+                        <Check
+                          className="w-4 h-4 text-accent-ink shrink-0 mt-0.5"
+                          strokeWidth={2}
+                        />
                         <span>{feat}</span>
                       </li>
                     ))}
@@ -273,7 +324,7 @@ export function ProductDetailModal({
             </div>
 
             <div className="border-t border-line pt-5 space-y-4">
-              {!outOfStock && (
+              {!allSizesOutOfStock && activeVariant && (
                 <div className="flex items-center justify-between">
                   <span className="text-sm font-medium text-ink">Cantidad</span>
                   <div className="inline-flex items-center border border-line">
@@ -300,8 +351,13 @@ export function ProductDetailModal({
 
               <button
                 type="button"
-                disabled={outOfStock}
+                data-testid="pdp-add-to-bag-btn"
+                disabled={allSizesOutOfStock}
                 onClick={() => {
+                  if (!activeVariant) {
+                    setSizeSelectionError(true);
+                    return;
+                  }
                   onAddToCart(product, quantity, activeVariant);
                   onClose();
                 }}
@@ -309,9 +365,11 @@ export function ProductDetailModal({
               >
                 <ShoppingBag className="w-4 h-4" />
                 <span>
-                  {outOfStock
-                    ? 'Variante agotada'
-                    : `Agregar a la bolsa — ${formatClp(effectivePrice * quantity)}`}
+                  {allSizesOutOfStock
+                    ? 'Prenda agotada'
+                    : activeVariant
+                      ? `Agregar a la bolsa · ${activeVariant.name} — ${formatClp(effectivePrice * quantity)}`
+                      : 'Selecciona una talla para agregar a la bolsa'}
                 </span>
               </button>
 

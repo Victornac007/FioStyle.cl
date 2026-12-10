@@ -55,6 +55,7 @@ import {
   updateCustomerProfile,
   updateOrderStatusAsAdmin,
   updateProductQuickStock,
+  updateProductVariantsAndStock,
   updateShoppingBagStatusAsAdmin,
   upsertShoppingBagSession,
 } from './services/storeService';
@@ -94,7 +95,6 @@ import {
   LOCAL_ORDER_BACKUPS_STORAGE_KEY,
   resolveEffectiveWhatsAppNumber,
   resolveMetroDeliveryFeeClp,
-  resolveSelectedVariant,
   SECONDARY_WHATSAPP_NUMBER,
   USACH_DELIVERY_LABEL,
 } from './utils/storeLogic';
@@ -180,6 +180,7 @@ function StoreApp() {
 
   // Live Firestore collections (fallback gracefully to deterministic seed data until admin seeds cloud)
   const [cloudProducts, setCloudProducts] = useState<Product[]>([]);
+  const [localProductOverrides, setLocalProductOverrides] = useState<Record<string, Product>>({});
   const [cloudProductCosts, setCloudProductCosts] = useState<Record<string, ProductCost>>({});
   const [cloudConfig, setCloudConfig] = useState<StoreConfig | null>(null);
   const [cloudRewards, setCloudRewards] = useState<RewardBenefit[]>([]);
@@ -195,6 +196,7 @@ function StoreApp() {
   // Navigation & Overlays
   const [activeView, setActiveView] = useState<'store' | 'profile' | 'admin'>('store');
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+  const [selectedProductVariantId, setSelectedProductVariantId] = useState<string | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [reopenCartAfterAuth, setReopenCartAfterAuth] = useState(false);
@@ -221,7 +223,11 @@ function StoreApp() {
     }
   });
 
-  const products = cloudProducts.length > 0 ? cloudProducts : SEED_PRODUCTS;
+  const baseProducts = cloudProducts.length > 0 ? cloudProducts : SEED_PRODUCTS;
+  const products = useMemo(
+    () => baseProducts.map((p) => localProductOverrides[p.id] ?? p),
+    [baseProducts, localProductOverrides],
+  );
   const productCosts =
     Object.keys(cloudProductCosts).length > 0 ? cloudProductCosts : SEED_PRODUCT_COSTS;
   const [optimisticConfig, setOptimisticConfig] = useState<StoreConfig | null>(null);
@@ -650,18 +656,24 @@ function StoreApp() {
     quantity = 1,
     variant?: ProductVariant | null,
   ) => {
-    const activeVariant = variant ?? resolveSelectedVariant(product);
-    const availableStock = activeVariant ? activeVariant.stock : product.stock;
+    const activeVariant = variant && variant.stock > 0 ? variant : null;
+    if (!activeVariant) {
+      setSelectedProduct(product);
+      setSelectedProductVariantId(null);
+      showToast('Selecciona la talla disponible de la prenda antes de agregarla a tu bolsa.');
+      return;
+    }
+
+    const availableStock = activeVariant.stock;
     if (availableStock <= 0) return;
 
     const cartKey = getCartItemKey({
       productId: product.id,
-      variantId: activeVariant?.id,
+      variantId: activeVariant.id,
     });
-    const unitPrice = activeVariant ? activeVariant.priceClp : product.priceClp;
-    const effectiveSku = activeVariant?.sku || product.sku;
+    const unitPrice = activeVariant.priceClp;
+    const effectiveSku = activeVariant.sku || product.sku;
     const variantImage =
-      activeVariant &&
       typeof activeVariant.imageIndex === 'number' &&
       product.images[activeVariant.imageIndex]
         ? product.images[activeVariant.imageIndex]
@@ -677,9 +689,8 @@ function StoreApp() {
         ...prev,
         {
           productId: product.id,
-          ...(activeVariant
-            ? { variantId: activeVariant.id, variantName: activeVariant.name }
-            : {}),
+          variantId: activeVariant.id,
+          variantName: activeVariant.name,
           title: product.title,
           sku: effectiveSku,
           priceClp: unitPrice,
@@ -689,11 +700,7 @@ function StoreApp() {
         },
       ];
     });
-    showToast(
-      activeVariant
-        ? `"${product.title} (${activeVariant.name})" agregado a tu bolsa.`
-        : `"${product.title}" agregado a tu bolsa.`,
-    );
+    showToast(`"${product.title} (${activeVariant.name})" agregado a tu bolsa.`);
   };
 
   const handleUpdateCartQty = (cartKey: string, qty: number) => {
@@ -856,6 +863,28 @@ function StoreApp() {
             onQuickStockChange={(productId, newStock) =>
               updateProductQuickStock(productId, newStock)
             }
+            onUpdateProductVariants={async (product, nextVariants) => {
+              const nextStock = nextVariants.reduce((sum, v) => sum + Math.max(0, v.stock), 0);
+              setLocalProductOverrides((prev) => ({
+                ...prev,
+                [product.id]: {
+                  ...product,
+                  stock: nextStock,
+                  variants: nextVariants,
+                },
+              }));
+              try {
+                await updateProductVariantsAndStock(
+                  product.id,
+                  nextVariants,
+                  product.sku,
+                  product.priceClp,
+                  product.images.length,
+                );
+              } catch {
+                // Keep optimistic local update when running against unseeded fallback catalog
+              }
+            }}
             onDeleteProduct={(productId) => deleteProductAndCost(productId)}
             onUpdateOrderStatus={(order, status) =>
               updateOrderStatusAsAdmin(
@@ -911,15 +940,26 @@ function StoreApp() {
             activeTheme={activeTheme}
             isAuthenticated={Boolean(firebaseUser)}
             userProfile={userProfile}
-            onSelectProduct={setSelectedProduct}
+            onSelectProduct={(product, variantId) => {
+              setSelectedProduct(product);
+              setSelectedProductVariantId(variantId ?? null);
+            }}
             onQuickAdd={(p, variant) => handleAddToCart(p, 1, variant)}
             onOpenAccount={handleOpenAccountOrProfile}
           />
         )}
 
         <ProductDetailModal
-          product={selectedProduct}
-          onClose={() => setSelectedProduct(null)}
+          product={
+            selectedProduct
+              ? products.find((p) => p.id === selectedProduct.id) ?? selectedProduct
+              : null
+          }
+          initialVariantId={selectedProductVariantId}
+          onClose={() => {
+            setSelectedProduct(null);
+            setSelectedProductVariantId(null);
+          }}
           onAddToCart={handleAddToCart}
         />
 

@@ -648,6 +648,60 @@ export function getCartItemKey(item: Pick<CartItem, 'productId' | 'variantId'>):
   return `${item.productId}::${item.variantId || 'default'}`;
 }
 
+export const STANDARD_GARMENT_SIZES: readonly string[] = [
+  'Talla XS',
+  'Talla S',
+  'Talla M',
+  'Talla L',
+  'Talla XL',
+  'Talla Única',
+];
+
+export function getProductSizeVariants(product: Product): ProductVariant[] {
+  if (product.variants && product.variants.length > 0) {
+    return product.variants;
+  }
+  const total = Math.max(0, Math.round(Number(product.stock) || 0));
+  const basePrice = Math.max(0, Math.round(Number(product.priceClp) || 0));
+  const baseSku = (product.sku || 'FIO').trim();
+  const sStock = Math.ceil(total / 3);
+  const mStock = Math.ceil(Math.max(0, total - sStock) / 2);
+  const lStock = Math.max(0, total - sStock - mStock);
+
+  return [
+    {
+      id: `${product.id}-talla-s`,
+      name: 'Talla S',
+      sku: `${baseSku}-S`,
+      priceClp: basePrice,
+      stock: sStock,
+      imageIndex: 0,
+    },
+    {
+      id: `${product.id}-talla-m`,
+      name: 'Talla M',
+      sku: `${baseSku}-M`,
+      priceClp: basePrice,
+      stock: mStock,
+      imageIndex: 0,
+    },
+    {
+      id: `${product.id}-talla-l`,
+      name: 'Talla L',
+      sku: `${baseSku}-L`,
+      priceClp: basePrice,
+      stock: lStock,
+      imageIndex: 0,
+    },
+  ];
+}
+
+export function isVariantInStock(
+  variant: Pick<ProductVariant, 'stock'> | null | undefined,
+): boolean {
+  return Boolean(variant && Number.isFinite(variant.stock) && variant.stock > 0);
+}
+
 export function getEffectiveProductStock(product: Product): number {
   if (product.variants && product.variants.length > 0) {
     return product.variants.reduce((sum, v) => sum + Math.max(0, Number(v.stock) || 0), 0);
@@ -683,20 +737,78 @@ export function resolveSelectedVariant(
   return variants.find((v) => v.stock > 0) || variants[0];
 }
 
+export function resolveExplicitlySelectedVariant(
+  product: Product,
+  selectedVariantId?: string | null,
+): ProductVariant | null {
+  if (!selectedVariantId) return null;
+  const variants = getProductSizeVariants(product);
+  const matched = variants.find((v) => v.id === selectedVariantId);
+  if (!matched || matched.stock <= 0) return null;
+  return matched;
+}
+
+export function updateVariantStockInList(
+  variants: ProductVariant[],
+  variantId: string,
+  nextStock: number,
+): ProductVariant[] {
+  const safeNextStock = Math.max(0, Math.round(Number(nextStock) || 0));
+  return variants.map((v) =>
+    v.id === variantId ? { ...v, stock: safeNextStock } : v,
+  );
+}
+
+export function upsertStandardSizeVariant(
+  variants: ProductVariant[],
+  sizeLabel: string,
+  baseSku: string,
+  basePriceClp: number,
+  defaultStock = 3,
+): ProductVariant[] {
+  const cleanLabel = sizeLabel.trim();
+  if (!cleanLabel) return variants;
+  const normalizedTarget = cleanLabel.toLowerCase();
+  const existingIndex = variants.findIndex(
+    (v) => v.name.trim().toLowerCase() === normalizedTarget,
+  );
+  if (existingIndex >= 0) {
+    return variants;
+  }
+  const suffix = cleanLabel
+    .replace(/^talla\s+/i, '')
+    .replace(/[^A-Za-z0-9]/g, '')
+    .toUpperCase()
+    .slice(0, 8) || `T${variants.length + 1}`;
+  const cleanBaseSku = (baseSku || 'FIO').trim();
+  return [
+    ...variants,
+    {
+      id: generateSafeId('talla'),
+      name: cleanLabel,
+      sku: `${cleanBaseSku}-${suffix}`,
+      priceClp: Math.max(0, Math.round(Number(basePriceClp) || 0)),
+      stock: Math.max(0, Math.round(Number(defaultStock) || 0)),
+      imageIndex: 0,
+    },
+  ];
+}
+
 export function deductProductStockForOrderItem(
   product: Product,
   item: Pick<OrderItem, 'variantId' | 'quantity'>,
 ): { nextStock: number; nextVariants?: ProductVariant[] } {
   const qty = Math.max(0, Number(item.quantity) || 0);
-  if (product.variants && product.variants.length > 0) {
-    const hasMatch = Boolean(item.variantId && product.variants.some((v) => v.id === item.variantId));
-    if (hasMatch) {
-      const nextVariants = product.variants.map((v) =>
-        v.id === item.variantId ? { ...v, stock: Math.max(0, v.stock - qty) } : v,
-      );
-      const nextStock = nextVariants.reduce((sum, v) => sum + Math.max(0, v.stock), 0);
-      return { nextStock, nextVariants };
-    }
+  const effectiveVariants = getProductSizeVariants(product);
+  const hasMatch = Boolean(
+    item.variantId && effectiveVariants.some((v) => v.id === item.variantId),
+  );
+  if (hasMatch) {
+    const nextVariants = effectiveVariants.map((v) =>
+      v.id === item.variantId ? { ...v, stock: Math.max(0, v.stock - qty) } : v,
+    );
+    const nextStock = nextVariants.reduce((sum, v) => sum + Math.max(0, v.stock), 0);
+    return { nextStock, nextVariants };
   }
   return { nextStock: Math.max(0, product.stock - qty) };
 }
