@@ -16,7 +16,13 @@ import {
   type ProductCost,
   type ProductVariant,
 } from '../../types/store';
-import { captureVideoFrameToDataUrl, compressImageFileToDataUrl } from '../../utils/imageCapture';
+import {
+  captureVideoFrameToDataUrl,
+  compressImageFileToDataUrl,
+  reframeImageDataUrl,
+  rotateImageDataUrl,
+  type ImageFitMode,
+} from '../../utils/imageCapture';
 import {
   extractDisplayFeatures,
   formatClp,
@@ -140,6 +146,8 @@ export function CameraProductForm({
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [uploadFitMode, setUploadFitMode] = useState<ImageFitMode>('contain-centered');
+  const [isReframing, setIsReframing] = useState(false);
 
   const stopCamera = () => {
     if (streamRef.current) {
@@ -193,7 +201,7 @@ export function CameraProductForm({
       return;
     }
     try {
-      const dataUrl = captureVideoFrameToDataUrl(videoRef.current);
+      const dataUrl = captureVideoFrameToDataUrl(videoRef.current, uploadFitMode);
       setImages((prev) => {
         const next = [...prev, dataUrl];
         setPreviewIdx(next.length - 1);
@@ -217,7 +225,9 @@ export function CameraProductForm({
     }
 
     try {
-      const compressed = await Promise.all(toProcess.map((f) => compressImageFileToDataUrl(f)));
+      const compressed = await Promise.all(
+        toProcess.map((f) => compressImageFileToDataUrl(f, uploadFitMode)),
+      );
       setImages((prev) => {
         const next = [...prev, ...compressed];
         setPreviewIdx(next.length - 1);
@@ -227,6 +237,44 @@ export function CameraProductForm({
       setCameraError(err instanceof Error ? err.message : 'No se pudo cargar la imagen.');
     } finally {
       e.target.value = '';
+    }
+  };
+
+  const handleRotateActiveImage = async () => {
+    const current = images[previewIdx];
+    if (!current || isReframing) return;
+    setIsReframing(true);
+    setCameraError(null);
+    try {
+      const rotated = await rotateImageDataUrl(current);
+      setImages((prev) => {
+        const copy = [...prev];
+        copy[previewIdx] = rotated;
+        return copy;
+      });
+    } catch (err) {
+      setCameraError(err instanceof Error ? err.message : 'No se pudo rotar la foto.');
+    } finally {
+      setIsReframing(false);
+    }
+  };
+
+  const handleReframeActiveImage = async (mode: ImageFitMode) => {
+    const current = images[previewIdx];
+    if (!current || isReframing) return;
+    setIsReframing(true);
+    setCameraError(null);
+    try {
+      const reframed = await reframeImageDataUrl(current, mode);
+      setImages((prev) => {
+        const copy = [...prev];
+        copy[previewIdx] = reframed;
+        return copy;
+      });
+    } catch (err) {
+      setCameraError(err instanceof Error ? err.message : 'No se pudo reencuadrar la foto.');
+    } finally {
+      setIsReframing(false);
     }
   };
 
@@ -381,22 +429,57 @@ export function CameraProductForm({
               </>
             )}
 
-            <label
-              data-testid="upload-gallery-photo-label"
-              className="inline-flex items-center gap-2 px-4 py-2.5 border border-input text-xs font-medium text-ink hover:bg-canvas cursor-pointer"
-            >
-              <Upload className="w-4 h-4" />
-              <span>Subir foto de galería</span>
-              <input
-                data-testid="upload-gallery-photo-input"
-                type="file"
-                accept="image/*"
-                multiple
-                onChange={handleFileUpload}
-                className="hidden"
-              />
-            </label>
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+              <label
+                data-testid="upload-gallery-photo-label"
+                className="inline-flex items-center gap-2 px-4 py-2.5 bg-primary text-on-primary text-xs font-medium hover:bg-primary-hover transition-colors cursor-pointer"
+              >
+                <Upload className="w-4 h-4" />
+                <span>Subir fotos de galería</span>
+                <input
+                  data-testid="upload-gallery-photo-input"
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  onChange={handleFileUpload}
+                  className="hidden"
+                />
+              </label>
+
+              <div className="inline-flex items-center border border-input text-xs divide-x divide-line bg-canvas">
+                <button
+                  type="button"
+                  onClick={() => setUploadFitMode('contain-centered')}
+                  className={`px-3 py-2 cursor-pointer transition-colors ${
+                    uploadFitMode === 'contain-centered'
+                      ? 'bg-card font-medium text-ink shadow-xs'
+                      : 'text-muted hover:text-ink'
+                  }`}
+                  title="Conserva el 100% de la prenda centrada en formato 3:4 sin cortar bordes"
+                >
+                  Prenda completa
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setUploadFitMode('cover-centered')}
+                  className={`px-3 py-2 cursor-pointer transition-colors ${
+                    uploadFitMode === 'cover-centered'
+                      ? 'bg-card font-medium text-ink shadow-xs'
+                      : 'text-muted hover:text-ink'
+                  }`}
+                  title="Llena todo el marco 3:4 centrado en el producto"
+                >
+                  Llenar marco
+                </button>
+              </div>
+            </div>
           </div>
+
+          <p className="text-[11px] text-muted">
+            {uploadFitMode === 'contain-centered'
+              ? '✓ Modo activo: Prenda completa centrada en 3:4 (sin recortar mangas, escotes ni ruedos).'
+              : '✓ Modo activo: Llenar marco 3:4 con centrado simétrico.'}
+          </p>
 
           {cameraError && (
             <p className="text-xs text-warning bg-warning/10 border border-warning/30 p-3">
@@ -412,7 +495,7 @@ export function CameraProductForm({
                 playsInline
                 muted
                 autoPlay
-                className="w-full h-full object-cover"
+                className="w-full h-full object-cover object-center"
               />
             </div>
           )}
@@ -424,12 +507,12 @@ export function CameraProductForm({
               {images.length > 0 && <span>Foto 1 = Portada principal</span>}
             </div>
 
-            <div className="aspect-[3/4] max-h-[380px] bg-surface border border-line overflow-hidden flex items-center justify-center">
+            <div className="aspect-[3/4] max-h-[380px] bg-surface border border-line overflow-hidden flex items-center justify-center relative">
               {images[previewIdx] ? (
                 <SafeImage
                   src={images[previewIdx]}
                   alt={`Vista previa foto ${previewIdx + 1}`}
-                  className="w-full h-full object-cover object-top"
+                  className="w-full h-full object-contain object-center"
                 />
               ) : (
                 <div className="text-center p-6 text-subtle">
@@ -438,6 +521,44 @@ export function CameraProductForm({
                 </div>
               )}
             </div>
+
+            {images[previewIdx] && (
+              <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 bg-canvas border border-line text-xs">
+                <span className="text-[11px] font-medium text-muted">
+                  Ajuste foto {previewIdx + 1}:
+                </span>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <button
+                    type="button"
+                    disabled={isReframing}
+                    onClick={() => handleReframeActiveImage('contain-centered')}
+                    className="px-2.5 py-1 border border-input text-[11px] hover:bg-surface text-ink transition-colors cursor-pointer disabled:opacity-50"
+                    title="Ajusta la foto completa al centro con márgenes neutros"
+                  >
+                    Centrar prenda
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isReframing}
+                    onClick={() => handleReframeActiveImage('cover-centered')}
+                    className="px-2.5 py-1 border border-input text-[11px] hover:bg-surface text-ink transition-colors cursor-pointer disabled:opacity-50"
+                    title="Llena el marco 3:4 centrado simétricamente"
+                  >
+                    Llenar marco
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isReframing}
+                    onClick={handleRotateActiveImage}
+                    className="px-2.5 py-1 border border-input text-[11px] hover:bg-surface text-ink inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
+                    title="Gira la foto 90 grados si se tomó de lado"
+                  >
+                    <RefreshCw className="w-3 h-3" />
+                    <span>Rotar 90°</span>
+                  </button>
+                </div>
+              </div>
+            )}
 
             {images.length > 0 && (
               <div className="grid grid-cols-3 gap-2">
@@ -453,7 +574,7 @@ export function CameraProductForm({
                       onClick={() => setPreviewIdx(idx)}
                       className="block w-full aspect-[3/4] overflow-hidden bg-surface cursor-pointer"
                     >
-                      <SafeImage src={img} alt={`Foto ${idx + 1}`} className="w-full h-full object-cover object-top" />
+                      <SafeImage src={img} alt={`Foto ${idx + 1}`} className="w-full h-full object-cover object-center" />
                     </button>
                     <div className="flex items-center justify-between pt-1">
                       <div className="flex items-center gap-0.5">

@@ -303,7 +303,7 @@ export function StorefrontView({
                       src={primaryHeroSlide.image}
                       alt={`${primaryHeroSlide.product.title} · ${storeConfig.storeName}`}
                       fallbackTitle={primaryHeroSlide.product.title}
-                      className="w-full h-full object-cover object-top transition-transform duration-700 ease-out group-hover:scale-[1.03]"
+                      className="w-full h-full object-cover object-center transition-transform duration-700 ease-out group-hover:scale-[1.03]"
                     />
                   </motion.button>
                 ) : (
@@ -311,7 +311,7 @@ export function StorefrontView({
                     src={FIOSTYLE_ASSETS.topAsimetricoButter}
                     alt="Top Asimétrico Drapeado en amarillo mantequilla de FioStyle.cl"
                     fallbackTitle={storeConfig.storeName}
-                    className="w-full h-full object-cover object-top"
+                    className="w-full h-full object-cover object-center"
                   />
                 )}
               </AnimatePresence>
@@ -432,7 +432,7 @@ export function StorefrontView({
                         src={secondaryHeroSlide.image}
                         alt={`${secondaryHeroSlide.product.title} · ${storeConfig.storeName}`}
                         fallbackTitle={secondaryHeroSlide.product.title}
-                        className="w-full h-full object-cover object-top transition-transform duration-700 ease-out group-hover:scale-[1.03]"
+                        className="w-full h-full object-cover object-center transition-transform duration-700 ease-out group-hover:scale-[1.03]"
                       />
                     </motion.button>
                   ) : (
@@ -440,7 +440,7 @@ export function StorefrontView({
                       src={FIOSTYLE_ASSETS.blusaCasualMarfil}
                       alt="Blusa Casual-Formal estructurada en crema marfil FioStyle.cl"
                       fallbackTitle={storeConfig.storeName}
-                      className="w-full h-full object-cover object-top"
+                      className="w-full h-full object-cover object-center"
                     />
                   )}
                 </AnimatePresence>
@@ -653,7 +653,7 @@ export function StorefrontView({
                             : product.title
                         }
                         fallbackTitle={product.title}
-                        className="w-full h-full object-cover object-top transition-transform duration-500 ease-out group-hover:scale-[1.03]"
+                        className="w-full h-full object-cover object-center transition-transform duration-500 ease-out group-hover:scale-[1.03]"
                       />
                     </button>
 

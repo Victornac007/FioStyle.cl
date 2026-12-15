@@ -660,7 +660,7 @@ export function AdminDashboard({
                             <SafeImage
                               src={product.images[0] || ''}
                               alt={product.title}
-                              className="w-full h-full object-cover object-top"
+                              className="w-full h-full object-cover object-center"
                             />
                           </div>
                           <div>
@@ -1402,7 +1402,7 @@ export function AdminDashboard({
                       <SafeImage
                         src={product.images[0]}
                         alt={product.title}
-                        className="w-full h-full object-cover object-top"
+                        className="w-full h-full object-cover object-center"
                       />
                     </div>
                     <div className="min-w-0 flex-1">
@@ -1443,7 +1443,7 @@ export function AdminDashboard({
                         <SafeImage
                           src={product.images[0]}
                           alt={product.title}
-                          className="w-full h-full object-cover object-top"
+                          className="w-full h-full object-cover object-center"
                         />
                       </div>
                       <div className="min-w-0">

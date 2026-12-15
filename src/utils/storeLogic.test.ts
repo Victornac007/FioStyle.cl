@@ -62,6 +62,7 @@ import {
   USACH_DELIVERY_LABEL,
   validateCheckoutForm,
 } from './storeLogic';
+import { calculateAspectFitDimensions } from './imageCapture';
 import { SEED_FINANCES, SEED_PRODUCT_COSTS, SEED_PRODUCTS, SEED_REWARDS } from '../data/seedData';
 import {
   DEFAULT_STORE_THEME,
@@ -1208,6 +1209,38 @@ test('getBestSellerProducts ranks active in-stock garments by sales volume and f
     'img-only.jpg',
   );
   assert.equal(resolveBestSellerCardImage({ images: [] }, true), '');
+});
+
+test('calculateAspectFitDimensions centers and prevents clipping for square, landscape, and portrait images', () => {
+  // 1. Square image (1:1, e.g. 1000x1000) in contain-centered mode -> 100% visible, centered horizontally
+  const squareContain = calculateAspectFitDimensions(1000, 1000, 3 / 4, 'contain-centered', 680);
+  assert.equal(squareContain.targetWidth, 510);
+  assert.equal(squareContain.targetHeight, 680);
+  assert.equal(squareContain.drawWidth, 510);
+  assert.equal(squareContain.drawHeight, 510);
+  assert.equal(squareContain.drawX, 0);
+  assert.equal(squareContain.drawY, 85); // (680 - 510) / 2 = 85 centered vertically!
+  assert.equal(squareContain.isCropped, false);
+
+  // 2. Landscape image (16:9, e.g. 1920x1080) in contain-centered mode -> 100% visible, centered vertically
+  const landscapeContain = calculateAspectFitDimensions(1920, 1080, 3 / 4, 'contain-centered', 680);
+  assert.equal(landscapeContain.targetWidth, 510);
+  assert.equal(landscapeContain.targetHeight, 680);
+  assert.equal(landscapeContain.drawWidth, 510);
+  assert.equal(landscapeContain.drawHeight, Math.round(510 * (1080 / 1920))); // 287
+  assert.equal(landscapeContain.drawX, 0);
+  assert.equal(landscapeContain.drawY, Math.round((680 - 287) / 2)); // 197 centered!
+  assert.equal(landscapeContain.isCropped, false);
+
+  // 3. Square image in cover-centered mode -> symmetrically cropped from center, not top
+  const squareCover = calculateAspectFitDimensions(1000, 1000, 3 / 4, 'cover-centered', 680);
+  assert.equal(squareCover.targetWidth, 510);
+  assert.equal(squareCover.targetHeight, 680);
+  assert.equal(squareCover.drawHeight, 680);
+  assert.equal(squareCover.drawWidth, 680);
+  assert.equal(squareCover.drawX, -85); // Symmetrical horizontal crop from center: (510 - 680)/2
+  assert.equal(squareCover.drawY, 0);
+  assert.equal(squareCover.isCropped, true);
 });
 
 

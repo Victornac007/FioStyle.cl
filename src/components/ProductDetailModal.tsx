@@ -116,7 +116,7 @@ export function ProductDetailModal({
                     src={currentImage}
                     alt={`${product.title} — vista ${slideIndex + 1}`}
                     fallbackTitle={product.title}
-                    className="w-full h-full object-cover object-top"
+                    className="w-full h-full object-contain object-center"
                   />
                 </motion.div>
               </AnimatePresence>
@@ -165,7 +165,7 @@ export function ProductDetailModal({
                     <SafeImage
                       src={img}
                       alt={`Miniatura ${idx + 1}`}
-                      className="w-full h-full object-cover object-top"
+                      className="w-full h-full object-cover object-center"
                     />
                   </button>
                 ))}

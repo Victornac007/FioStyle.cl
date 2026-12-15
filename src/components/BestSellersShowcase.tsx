@@ -197,7 +197,7 @@ export function BestSellersShowcase({
                             src={displayImage}
                             alt={product.title}
                             fallbackTitle={product.title}
-                            className="w-full h-full object-cover object-top transition-transform duration-500 ease-out group-hover:scale-[1.04]"
+                            className="w-full h-full object-cover object-center transition-transform duration-500 ease-out group-hover:scale-[1.04]"
                           />
                         </motion.div>
                       </AnimatePresence>
