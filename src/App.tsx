@@ -12,7 +12,6 @@ import { AdminDashboard } from './components/admin/AdminDashboard';
 import {
   DEFAULT_STORE_CONFIG,
   SEED_FINANCES,
-  SEED_INSTAGRAM_POSTS,
   SEED_PRODUCT_COSTS,
   SEED_PRODUCTS,
   SEED_REWARDS,
@@ -30,20 +29,17 @@ import {
   createCustomerProfile,
   createOrderRecord,
   deleteFinanceEntry,
-  deleteInstagramPost,
   deleteProductAndCost,
   deleteRewardBenefit,
   deleteShoppingBagAsAdmin,
   fetchUserProfile,
   markRedemptionAsUsed,
   redeemRewardWithPoints,
-  saveInstagramPost,
   saveProductWithCost,
   saveRewardBenefit,
   saveStoreConfig,
   seedInitialStoreDataAsAdmin,
   subscribeFinances,
-  subscribeInstagramPosts,
   subscribeOrders,
   subscribeProductCosts,
   subscribePublicProducts,
@@ -54,6 +50,7 @@ import {
   subscribeUserProfile,
   updateCustomerProfile,
   updateOrderStatusAsAdmin,
+  updateProductFeatured,
   updateProductQuickStock,
   updateProductVariantsAndStock,
   updateShoppingBagStatusAsAdmin,
@@ -63,7 +60,6 @@ import type {
   CartItem,
   DeliveryType,
   FinanceEntry,
-  InstagramPost,
   Order,
   PaymentMethod,
   Product,
@@ -185,7 +181,6 @@ function StoreApp() {
   const [cloudProductCosts, setCloudProductCosts] = useState<Record<string, ProductCost>>({});
   const [cloudConfig, setCloudConfig] = useState<StoreConfig | null>(null);
   const [cloudRewards, setCloudRewards] = useState<RewardBenefit[]>([]);
-  const [cloudInstagram, setCloudInstagram] = useState<InstagramPost[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [rewardRedemptions, setRewardRedemptions] = useState<RewardRedemption[]>([]);
   const [redemptionsPermissionDenied, setRedemptionsPermissionDenied] = useState(false);
@@ -254,7 +249,6 @@ function StoreApp() {
     };
   }, [optimisticConfig, cloudConfig]);
   const rewards = cloudRewards.length > 0 ? cloudRewards : SEED_REWARDS;
-  const instagramPosts = cloudInstagram.length > 0 ? cloudInstagram : SEED_INSTAGRAM_POSTS;
   const finances = cloudFinances.length > 0 ? cloudFinances : SEED_FINANCES;
 
   const [colorMode, setColorMode] = useState<ColorMode>(() => {
@@ -391,19 +385,17 @@ function StoreApp() {
     return unsub;
   }, []);
 
-  // 2. Public live Firestore listeners (catalog, policies, rewards, Instagram)
+  // 2. Public live Firestore listeners (catalog, policies, rewards)
   useEffect(() => {
     if (!authReady) return;
     const unsubProducts = subscribePublicProducts(isAdmin, setCloudProducts);
     const unsubConfig = subscribeStoreConfig(setCloudConfig);
     const unsubRewards = subscribeRewards(isAdmin, setCloudRewards);
-    const unsubIg = subscribeInstagramPosts(isAdmin, setCloudInstagram);
 
     return () => {
       unsubProducts();
       unsubConfig();
       unsubRewards();
-      unsubIg();
     };
   }, [authReady, isAdmin]);
 
@@ -852,7 +844,6 @@ function StoreApp() {
             shoppingBagsPermissionDenied={shoppingBagsPermissionDenied}
             finances={finances}
             rewards={rewards}
-            instagramPosts={instagramPosts}
             storeConfig={storeConfig}
             activeTheme={activeTheme}
             onSelectTheme={handleSelectStoreTheme}
@@ -901,6 +892,24 @@ function StoreApp() {
                 });
               }
             }}
+            onToggleProductFeatured={async (product, featured) => {
+              setLocalProductOverrides((prev) => ({
+                ...prev,
+                [product.id]: {
+                  ...product,
+                  featured,
+                },
+              }));
+              if (cloudProducts.some((cp) => cp.id === product.id)) {
+                await updateProductFeatured(product.id, featured);
+                setLocalProductOverrides((prev) => {
+                  if (!(product.id in prev)) return prev;
+                  const next = { ...prev };
+                  delete next[product.id];
+                  return next;
+                });
+              }
+            }}
             onDeleteProduct={(productId) => deleteProductAndCost(productId)}
             onUpdateOrderStatus={(order, status) =>
               updateOrderStatusAsAdmin(
@@ -918,8 +927,6 @@ function StoreApp() {
             onSaveStoreConfig={handleSaveStoreConfig}
             onSaveReward={(rew) => saveRewardBenefit(rew)}
             onDeleteReward={(rewId) => deleteRewardBenefit(rewId)}
-            onSaveInstagramPost={(post) => saveInstagramPost(post)}
-            onDeleteInstagramPost={(postId) => deleteInstagramPost(postId)}
           />
         ) : activeView === 'profile' && firebaseUser && !needsRegistration ? (
           <CustomerProfileView
@@ -950,7 +957,7 @@ function StoreApp() {
         ) : (
           <StorefrontView
             products={products}
-            instagramPosts={instagramPosts}
+            orders={orders}
             rewards={rewards}
             storeConfig={storeConfig}
             activeTheme={activeTheme}

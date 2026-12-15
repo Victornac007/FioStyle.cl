@@ -2,19 +2,15 @@ import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowRight,
-  ExternalLink,
-  Heart,
-  Instagram,
   LayoutGrid,
   Plus,
   Search,
   Square,
-  X,
 } from 'lucide-react';
 import { FIOSTYLE_ASSETS } from '../data/seedData';
 import type {
   CatalogViewMode,
-  InstagramPost,
+  Order,
   Product,
   ProductVariant,
   RewardBenefit,
@@ -25,6 +21,7 @@ import type {
 import {
   buildHeroShowcaseSlides,
   formatClp,
+  getBestSellerProducts,
   getEffectiveProductPriceRange,
   getEffectiveProductStock,
   getHeroSlotPair,
@@ -37,7 +34,7 @@ import { SafeImage } from './SafeImage';
 
 interface StorefrontViewProps {
   products: Product[];
-  instagramPosts: InstagramPost[];
+  orders?: Order[];
   rewards: RewardBenefit[];
   storeConfig: StoreConfig;
   activeTheme: StoreThemeId;
@@ -52,7 +49,7 @@ const EDITORIAL_EASE = [0.16, 1, 0.3, 1] as const;
 
 export function StorefrontView({
   products,
-  instagramPosts,
+  orders = [],
   rewards,
   storeConfig,
   activeTheme,
@@ -75,7 +72,6 @@ export function StorefrontView({
   });
   const [selectedVariantsByProduct, setSelectedVariantsByProduct] = useState<Record<string, string>>({});
   const [sizePromptByProduct, setSizePromptByProduct] = useState<Record<string, boolean>>({});
-  const [selectedIgPost, setSelectedIgPost] = useState<InstagramPost | null>(null);
   const [heroTick, setHeroTick] = useState(0);
 
   const handleChangeCatalogViewMode = (mode: CatalogViewMode) => {
@@ -155,9 +151,9 @@ export function StorefrontView({
     [rewards],
   );
 
-  const visibleIgPosts = useMemo(
-    () => instagramPosts.filter((p) => p.featured).slice(0, 4),
-    [instagramPosts],
+  const bestSellers = useMemo(
+    () => getBestSellerProducts(products, orders, 4),
+    [products, orders],
   );
 
   return (
@@ -873,8 +869,12 @@ export function StorefrontView({
         )}
       </section>
 
-      {/* 3. Real-Time Integrated Instagram Feed */}
-      <section id="instagram" className="bg-card border-y border-line transition-colors duration-200">
+      {/* 3. High-Resolution Best Sellers Exhibition */}
+      <section
+        id="mas-vendidos"
+        data-testid="best-sellers-section"
+        className="scroll-mt-16 bg-card border-y border-line transition-colors duration-200"
+      >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 lg:py-20">
           <motion.div
             initial={{ opacity: 0, y: 14 }}
@@ -884,80 +884,107 @@ export function StorefrontView({
             className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-10"
           >
             <div>
-              <div className="flex items-center gap-2 text-xs text-muted mb-2">
-                <Instagram className="w-3.5 h-3.5 text-accent-ink" />
-                <span>{storeConfig.instagramHandle} · Actualizaciones en vivo</span>
-              </div>
+              <p className="text-xs font-medium text-accent-ink mb-2">
+                Exposición destacada · Favoritas de {storeConfig.storeName}
+              </p>
               <h2 className="font-serif text-3xl sm:text-4xl font-medium text-ink">
-                Desde nuestro Instagram
+                Lo más vendido
               </h2>
             </div>
 
             <a
-              href={`https://www.instagram.com/${storeConfig.instagramHandle.replace(/^@/, '')}/`}
-              target="_blank"
-              rel="noopener noreferrer"
+              href="#catalogo"
               className="inline-flex items-center gap-1.5 text-sm font-medium text-accent-ink hover:text-ink hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
             >
-              <span>Seguir a {storeConfig.instagramHandle}</span>
-              <ExternalLink className="w-4 h-4" />
+              <span>Ver colección completa</span>
+              <ArrowRight className="w-4 h-4" />
             </a>
           </motion.div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-            {visibleIgPosts.map((post) => {
-              const linked = products.find((p) => p.id === post.linkedProductId);
-              return (
-                <article
-                  key={post.id}
-                  className="bg-canvas border border-line flex flex-col justify-between group"
-                >
-                  <div>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedIgPost(post)}
-                      aria-label={`Ver publicación de Instagram: ${post.caption.slice(0, 40)}`}
-                      className="block w-full aspect-[3/4] overflow-hidden bg-surface cursor-pointer"
-                    >
-                      <SafeImage
-                        src={post.imageUrl}
-                        alt={post.caption}
-                        fallbackTitle={storeConfig.instagramHandle}
-                        className="w-full h-full object-cover object-top transition-transform duration-500 ease-out group-hover:scale-[1.04]"
-                      />
-                    </button>
-                    <div className="p-4">
-                      <div className="flex items-center justify-between text-xs text-muted mb-2">
-                        <span>{post.publishedLabel}</span>
-                        <span className="inline-flex items-center gap-1 font-mono tabular-nums">
-                          <Heart className="w-3 h-3 text-accent-ink" />
-                          {post.likesCount}
-                        </span>
-                      </div>
-                      <p className="text-xs text-ink-secondary leading-relaxed line-clamp-3">
-                        {post.caption}
-                      </p>
-                    </div>
-                  </div>
+          {bestSellers.length === 0 ? (
+            <div className="bg-canvas border border-line p-10 text-center text-sm text-muted">
+              Pronto verás aquí las prendas más elegidas de nuestra colección.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+              {bestSellers.map(({ product, rank, unitsSold }) => {
+                const effectiveStock = getEffectiveProductStock(product);
+                const isOutOfStock = effectiveStock <= 0;
+                const sizeVariants = getProductSizeVariants(product);
+                const priceRange = getEffectiveProductPriceRange(product);
+                const availableSizeLabels = sizeVariants
+                  .filter((v) => v.stock > 0)
+                  .map((v) => v.name.replace(/^Talla\s+/i, ''));
 
-                  {linked && (
-                    <div className="px-4 py-3 border-t border-line flex items-center justify-between gap-2 bg-card">
-                      <span className="text-xs font-medium text-ink truncate">
-                        {linked.title}
+                return (
+                  <article
+                    key={product.id}
+                    data-testid={`best-seller-card-${rank}`}
+                    className="bg-canvas border border-line flex flex-col justify-between group"
+                  >
+                    <div>
+                      <button
+                        type="button"
+                        onClick={() => onSelectProduct(product)}
+                        aria-label={`Ver prenda top ${rank}: ${product.title}`}
+                        className="block w-full aspect-[3/4] overflow-hidden bg-surface cursor-pointer"
+                      >
+                        <SafeImage
+                          src={product.images[0]}
+                          alt={product.title}
+                          fallbackTitle={product.title}
+                          className="w-full h-full object-cover object-top transition-transform duration-500 ease-out group-hover:scale-[1.04]"
+                        />
+                      </button>
+
+                      <div className="p-4 space-y-2">
+                        <div className="flex items-center justify-between gap-2 text-xs text-muted">
+                          <span>
+                            <strong className="font-mono text-accent-ink">N° 0{rank}</strong> ·{' '}
+                            {product.category}
+                          </span>
+                          <span className="font-mono tabular-nums">
+                            {unitsSold > 0
+                              ? `${unitsSold} vendidas`
+                              : isOutOfStock
+                                ? 'Agotada'
+                                : `${effectiveStock} disp.`}
+                          </span>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => onSelectProduct(product)}
+                          className="text-left font-serif text-xl font-medium text-ink leading-snug line-clamp-2 hover:text-accent-ink transition-colors cursor-pointer"
+                        >
+                          {product.title}
+                        </button>
+
+                        <p className="text-xs text-muted line-clamp-1">
+                          {availableSizeLabels.length > 0
+                            ? `Tallas disp.: ${availableSizeLabels.join(' · ')}`
+                            : 'Sin tallas disponibles por ahora'}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="px-4 py-3 border-t border-line-soft flex items-center justify-between gap-3 bg-card">
+                      <span className="font-mono text-base font-medium text-ink tabular-nums">
+                        {formatClp(priceRange.minPriceClp)}
                       </span>
                       <button
                         type="button"
-                        onClick={() => onSelectProduct(linked)}
-                        className="text-xs font-medium text-accent-ink hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+                        onClick={() => onSelectProduct(product)}
+                        className="px-3.5 py-2 bg-primary text-on-primary text-xs font-medium hover:bg-primary-hover transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                       >
-                        Ver prenda
+                        {isOutOfStock ? 'Ver prenda' : 'Elegir talla'}
                       </button>
                     </div>
-                  )}
-                </article>
-              );
-            })}
-          </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
         </div>
       </section>
 
@@ -1125,9 +1152,12 @@ export function StorefrontView({
               {storeConfig.instagramHandle}
             </a>
           </div>
-          <div className="flex items-center gap-5">
+          <div className="flex flex-wrap items-center gap-5">
             <a href="#catalogo" className="hover:text-ink">
               Catálogo
+            </a>
+            <a href="#mas-vendidos" className="hover:text-ink">
+              Más vendidos
             </a>
             <a href="#beneficios" className="hover:text-ink">
               Club FioStyle
@@ -1145,79 +1175,6 @@ export function StorefrontView({
           </div>
         </div>
       </footer>
-
-      {/* Instagram Post Lightbox */}
-      {selectedIgPost && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Publicación de Instagram"
-          onClick={() => setSelectedIgPost(null)}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-3xl bg-card border border-line grid grid-cols-1 md:grid-cols-2 overflow-hidden shadow-2xl"
-          >
-            <div className="aspect-[3/4] max-h-[520px] bg-surface">
-              <SafeImage
-                src={selectedIgPost.imageUrl}
-                alt={selectedIgPost.caption}
-                className="w-full h-full object-cover object-top"
-              />
-            </div>
-            <div className="p-6 flex flex-col justify-between gap-6">
-              <div>
-                <div className="flex items-center justify-between mb-4">
-                  <span className="text-xs font-semibold text-ink">
-                    {storeConfig.instagramHandle} · {selectedIgPost.publishedLabel}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedIgPost(null)}
-                    aria-label="Cerrar publicación de Instagram"
-                    className="p-1 text-muted hover:text-ink cursor-pointer"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-                <p className="text-sm text-ink-secondary leading-relaxed">{selectedIgPost.caption}</p>
-              </div>
-
-              <div className="space-y-3 border-t border-line-soft pt-4">
-                {(() => {
-                  const prod = products.find((p) => p.id === selectedIgPost.linkedProductId);
-                  if (!prod) return null;
-                  return (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedIgPost(null);
-                        onSelectProduct(prod);
-                      }}
-                      className="w-full py-2.5 px-4 bg-primary text-on-primary text-xs font-medium hover:bg-primary-hover transition-colors cursor-pointer"
-                    >
-                      Ver {prod.title} ({formatClp(prod.priceClp)})
-                    </button>
-                  );
-                })()}
-                <a
-                  href={
-                    selectedIgPost.permalink ||
-                    `https://www.instagram.com/${storeConfig.instagramHandle.replace(/^@/, '')}/`
-                  }
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="w-full py-2.5 px-4 border border-input text-xs font-medium text-ink flex items-center justify-center gap-2 hover:bg-canvas"
-                >
-                  <span>Abrir en Instagram</span>
-                  <ExternalLink className="w-3.5 h-3.5" />
-                </a>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
     </main>
   );
 }

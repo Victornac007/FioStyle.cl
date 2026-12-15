@@ -1367,3 +1367,51 @@ export function appendLocalOrderBackup(
   return JSON.stringify([nextEntry, ...deduped].slice(0, Math.max(1, maxEntries)));
 }
 
+export interface BestSellerEntry {
+  product: Product;
+  rank: number;
+  unitsSold: number;
+}
+
+export function getBestSellerProducts(
+  products: Product[],
+  orders: Array<Pick<Order, 'status' | 'items'>> = [],
+  limit = 4,
+): BestSellerEntry[] {
+  const safeLimit = Math.max(0, Math.trunc(limit));
+  if (safeLimit === 0) return [];
+
+  const unitsByProductId = new Map<string, number>();
+  for (const order of orders) {
+    if (order.status === 'cancelado') continue;
+    for (const item of order.items ?? []) {
+      const qty = Math.max(0, Math.round(Number(item.quantity) || 0));
+      if (!item.productId || qty <= 0) continue;
+      unitsByProductId.set(item.productId, (unitsByProductId.get(item.productId) ?? 0) + qty);
+    }
+  }
+
+  return products
+    .map((product, index) => ({
+      product,
+      index,
+      inStock: getEffectiveProductStock(product) > 0,
+      unitsSold: unitsByProductId.get(product.id) ?? 0,
+    }))
+    .filter((entry) => entry.product.active)
+    .sort((a, b) => {
+      const stockDiff = Number(b.inStock) - Number(a.inStock);
+      if (stockDiff !== 0) return stockDiff;
+      const salesDiff = b.unitsSold - a.unitsSold;
+      if (salesDiff !== 0) return salesDiff;
+      const featuredDiff = Number(b.product.featured) - Number(a.product.featured);
+      if (featuredDiff !== 0) return featuredDiff;
+      return a.index - b.index;
+    })
+    .slice(0, safeLimit)
+    .map((entry, idx) => ({
+      product: entry.product,
+      rank: idx + 1,
+      unitsSold: entry.unitsSold,
+    }));
+}

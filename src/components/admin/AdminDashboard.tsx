@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Award,
   Camera,
   Clock,
   Database,
   Edit3,
-  Instagram,
   MessageCircle,
   Minus,
   PhoneCall,
@@ -15,7 +15,6 @@ import {
 import { STORE_THEMES, resolveStoreTheme } from '../../data/themes';
 import type {
   FinanceEntry,
-  InstagramPost,
   Order,
   OrderStatus,
   Product,
@@ -28,13 +27,13 @@ import type {
   StoreThemeId,
   WhatsAppRoutingMode,
 } from '../../types/store';
-import { compressImageFileToDataUrl } from '../../utils/imageCapture';
 import {
   buildAbandonedBagReminderMessage,
   calculateFinancialSummary,
   formatClp,
   formatWhatsAppDisplayNumber,
   generateSafeId,
+  getBestSellerProducts,
   getEffectiveProductStock,
   getPreferredRawWhatsAppUrl,
   getProductSizeVariants,
@@ -57,7 +56,7 @@ import { ThemeSelectorSection } from './ThemeSelectorSection';
 type AdminTab =
   | 'inventario'
   | 'finanzas'
-  | 'instagram'
+  | 'mas-vendidos'
   | 'beneficios'
   | 'apariencia'
   | 'politicas';
@@ -73,7 +72,6 @@ interface AdminDashboardProps {
   shoppingBagsPermissionDenied?: boolean;
   finances: FinanceEntry[];
   rewards: RewardBenefit[];
-  instagramPosts: InstagramPost[];
   storeConfig: StoreConfig;
   activeTheme: StoreThemeId;
   onSelectTheme: (themeId: StoreThemeId) => Promise<void>;
@@ -99,6 +97,7 @@ interface AdminDashboardProps {
   }) => Promise<void>;
   onQuickStockChange: (productId: string, newStock: number) => Promise<void>;
   onUpdateProductVariants: (product: Product, nextVariants: ProductVariant[]) => Promise<void>;
+  onToggleProductFeatured: (product: Product, featured: boolean) => Promise<void>;
   onDeleteProduct: (productId: string) => Promise<void>;
   onUpdateOrderStatus: (order: Order, status: OrderStatus) => Promise<void>;
   onUpdateBagStatus: (bagId: string, status: ShoppingBagStatus) => Promise<void>;
@@ -114,8 +113,6 @@ interface AdminDashboardProps {
   onSaveStoreConfig: (config: StoreConfig) => Promise<{ rulesSyncPending?: boolean } | void>;
   onSaveReward: (reward: Omit<RewardBenefit, 'createdAt' | 'updatedAt'> & { isNew?: boolean }) => Promise<void>;
   onDeleteReward: (rewardId: string) => Promise<void>;
-  onSaveInstagramPost: (post: Omit<InstagramPost, 'createdAt' | 'updatedAt'> & { isNew?: boolean }) => Promise<void>;
-  onDeleteInstagramPost: (postId: string) => Promise<void>;
 }
 
 export function AdminDashboard({
@@ -128,7 +125,6 @@ export function AdminDashboard({
   shoppingBagsPermissionDenied = false,
   finances,
   rewards,
-  instagramPosts,
   storeConfig,
   activeTheme,
   onSelectTheme,
@@ -137,6 +133,7 @@ export function AdminDashboard({
   onSaveProduct,
   onQuickStockChange,
   onUpdateProductVariants,
+  onToggleProductFeatured,
   onDeleteProduct,
   onUpdateOrderStatus,
   onUpdateBagStatus,
@@ -146,8 +143,6 @@ export function AdminDashboard({
   onSaveStoreConfig,
   onSaveReward,
   onDeleteReward,
-  onSaveInstagramPost,
-  onDeleteInstagramPost,
 }: AdminDashboardProps) {
   const [tab, setTab] = useState<AdminTab>('inventario');
   const [ordersPanelTab, setOrdersPanelTab] = useState<'pedidos' | 'bolsas'>('pedidos');
@@ -206,14 +201,12 @@ export function AdminDashboard({
   const [rewardAmount, setRewardAmount] = useState(5000);
   const [editingRewardId, setEditingRewardId] = useState<string | null>(null);
 
-  // Instagram editor state
-  const [igCaption, setIgCaption] = useState('');
-  const [igImage, setIgImage] = useState('');
-  const [igLinkedProd, setIgLinkedProd] = useState(products[0]?.id || '');
-  const [igPermalink, setIgPermalink] = useState(
-    `https://www.instagram.com/${storeConfig.instagramHandle.replace(/^@/, '')}/`,
+  const [togglingFeaturedId, setTogglingFeaturedId] = useState<string | null>(null);
+
+  const bestSellersPreview = useMemo(
+    () => getBestSellerProducts(products, orders, 4),
+    [products, orders],
   );
-  const [igLikes, setIgLikes] = useState(120);
 
   const summary = useMemo(
     () => calculateFinancialSummary(products, productCosts, orders, finances),
@@ -249,7 +242,7 @@ export function AdminDashboard({
     setSeeding(true);
     try {
       await onSeedCloudStore();
-      notify('Catálogo inicial, políticas, beneficios e Instagram sincronizados en Firebase.');
+      notify('Catálogo inicial, políticas y beneficios sincronizados en Firebase.');
     } finally {
       setSeeding(false);
     }
@@ -370,25 +363,19 @@ export function AdminDashboard({
     notify('Beneficio del Club FioStyle guardado.');
   };
 
-  const handleSaveIgSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const chosenImage =
-      igImage || products.find((p) => p.id === igLinkedProd)?.images[0] || products[0]?.images[0];
-    if (!igCaption.trim() || !chosenImage) return;
-    await onSaveInstagramPost({
-      id: generateSafeId('ig'),
-      caption: igCaption.trim(),
-      imageUrl: chosenImage,
-      permalink: igPermalink.trim(),
-      linkedProductId: igLinkedProd,
-      likesCount: igLikes,
-      featured: true,
-      publishedLabel: 'Recién publicado',
-      isNew: true,
-    });
-    setIgCaption('');
-    setIgImage('');
-    notify('Publicación de Instagram agregada en tiempo real a la tienda.');
+  const handleToggleFeatured = async (product: Product) => {
+    const nextFeatured = !product.featured;
+    setTogglingFeaturedId(product.id);
+    try {
+      await onToggleProductFeatured(product, nextFeatured);
+      notify(
+        nextFeatured
+          ? `"${product.title}" destacada en la exposición Lo más vendido.`
+          : `"${product.title}" quitada de destacadas.`,
+      );
+    } finally {
+      setTogglingFeaturedId(null);
+    }
   };
 
   const totalFlow = Math.max(1, summary.totalRevenueClp + summary.totalExpensesClp);
@@ -596,7 +583,7 @@ export function AdminDashboard({
           [
             ['inventario', 'Catálogo y stock'],
             ['finanzas', 'Finanzas y pedidos'],
-            ['instagram', 'Instagram en vivo'],
+            ['mas-vendidos', 'Lo más vendido'],
             ['beneficios', 'Beneficios y recompensas'],
             ['apariencia', 'Paletas de color'],
             ['politicas', 'Garantías y tienda'],
@@ -1389,124 +1376,104 @@ export function AdminDashboard({
         </div>
       )}
 
-      {/* TAB 3: Real-time Instagram Highlights */}
-      {tab === 'instagram' && (
+      {/* TAB 3: Best Sellers Exhibition Curation */}
+      {tab === 'mas-vendidos' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-          <form
-            onSubmit={handleSaveIgSubmit}
-            className="lg:col-span-5 bg-card border border-line p-6 space-y-4 h-fit"
-          >
+          <div className="lg:col-span-5 bg-card border border-line p-6 space-y-4 h-fit">
             <div className="flex items-center gap-2 text-ink">
-              <Instagram className="w-4 h-4 text-accent-ink" />
-              <h3 className="font-serif text-2xl font-medium">Publicar novedad en tienda</h3>
+              <Award className="w-4 h-4 text-accent-ink" />
+              <h3 className="font-serif text-2xl font-medium">Exposición activa en tienda</h3>
             </div>
+            <p className="text-xs text-muted leading-relaxed">
+              Esta vitrina reemplazó el bloque de Instagram usando las fotografías de catálogo en alta
+              resolución. Muestra primero las prendas activas con mayor demanda y las que marques como
+              destacadas.
+            </p>
 
+            <div className="divide-y divide-line-soft border-t border-line-soft">
+              {bestSellersPreview.map(({ product, rank, unitsSold }) => {
+                const stock = getEffectiveProductStock(product);
+                return (
+                  <div key={product.id} className="py-3 flex items-center gap-3">
+                    <span className="font-mono text-xs font-semibold text-accent-ink w-7 shrink-0">
+                      0{rank}
+                    </span>
+                    <div className="w-12 aspect-[3/4] bg-surface overflow-hidden border border-line shrink-0">
+                      <SafeImage
+                        src={product.images[0]}
+                        alt={product.title}
+                        className="w-full h-full object-cover object-top"
+                      />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-medium text-ink truncate">{product.title}</p>
+                      <p className="text-[11px] text-muted font-mono tabular-nums mt-0.5">
+                        {formatClp(product.priceClp)} ·{' '}
+                        {unitsSold > 0 ? `${unitsSold} vendidas` : `${stock} disp.`}
+                      </p>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="lg:col-span-7 bg-card border border-line p-6 space-y-4">
             <div>
-              <label htmlFor="ig-prod" className="block text-xs text-muted mb-1">
-                Prenda destacada vinculada
-              </label>
-              <select
-                id="ig-prod"
-                value={igLinkedProd}
-                onChange={(e) => setIgLinkedProd(e.target.value)}
-                className="w-full px-3 py-2 text-xs bg-card text-ink border border-input"
-              >
-                {products.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.title}
-                  </option>
-                ))}
-              </select>
+              <h3 className="font-serif text-2xl font-medium text-ink">
+                Destacar prendas en Lo más vendido
+              </h3>
+              <p className="text-xs text-muted mt-1">
+                Activa o desactiva qué prendas lideran la exposición cuando no hay pedidos aún o como
+                favoritas de temporada.
+              </p>
             </div>
 
-            <div>
-              <label htmlFor="ig-caption" className="block text-xs text-muted mb-1">
-                Texto de la publicación
-              </label>
-              <textarea
-                id="ig-caption"
-                rows={3}
-                required
-                value={igCaption}
-                onChange={(e) => setIgCaption(e.target.value)}
-                placeholder="Ej. Reposición disponible hoy con entregas en Metro Los Leones..."
-                className="w-full px-3 py-2 text-xs bg-card text-ink placeholder:text-subtle border border-input"
-              />
-            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {products.map((product) => {
+                const stock = getEffectiveProductStock(product);
+                const busy = togglingFeaturedId === product.id;
+                return (
+                  <div
+                    key={product.id}
+                    className="bg-canvas border border-line p-3 flex items-center gap-3 justify-between"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-14 aspect-[3/4] bg-surface overflow-hidden border border-line shrink-0">
+                        <SafeImage
+                          src={product.images[0]}
+                          alt={product.title}
+                          className="w-full h-full object-cover object-top"
+                        />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-xs font-medium text-ink truncate">{product.title}</p>
+                        <p className="text-[11px] text-muted font-mono tabular-nums mt-0.5">
+                          {formatClp(product.priceClp)} · Stock: {stock}
+                        </p>
+                        <p className="text-[11px] text-muted mt-0.5">
+                          {product.active ? 'Visible' : 'Oculta'} ·{' '}
+                          {product.featured ? 'Destacada' : 'Estándar'}
+                        </p>
+                      </div>
+                    </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label htmlFor="ig-likes" className="block text-xs text-muted mb-1">
-                  Me gusta
-                </label>
-                <input
-                  id="ig-likes"
-                  type="number"
-                  min={0}
-                  value={igLikes}
-                  onChange={(e) => setIgLikes(Number(e.target.value) || 0)}
-                  className="w-full px-3 py-2 text-xs font-mono bg-card text-ink border border-input"
-                />
-              </div>
-              <div>
-                <label className="block text-xs text-muted mb-1">Foto propia (opcional)</label>
-                <input
-                  type="file"
-                  accept="image/*"
-                  onChange={async (e) => {
-                    const file = e.target.files?.[0];
-                    if (file) {
-                      const url = await compressImageFileToDataUrl(file);
-                      setIgImage(url);
-                    }
-                  }}
-                  className="w-full text-xs text-ink"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label htmlFor="ig-link" className="block text-xs text-muted mb-1">
-                Enlace directo de Instagram
-              </label>
-              <input
-                id="ig-link"
-                type="url"
-                value={igPermalink}
-                onChange={(e) => setIgPermalink(e.target.value)}
-                className="w-full px-3 py-2 text-xs bg-card text-ink border border-input"
-              />
-            </div>
-
-            <button
-              type="submit"
-              className="w-full py-2.5 bg-primary text-on-primary text-xs font-medium hover:bg-primary-hover cursor-pointer"
-            >
-              Publicar en feed en vivo
-            </button>
-          </form>
-
-          <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {instagramPosts.map((post) => (
-              <div key={post.id} className="bg-card border border-line flex flex-col">
-                <div className="aspect-[3/4] bg-surface overflow-hidden">
-                  <SafeImage src={post.imageUrl} alt={post.caption} className="w-full h-full object-cover object-top" />
-                </div>
-                <div className="p-4 flex-1 flex flex-col justify-between gap-3">
-                  <p className="text-xs text-ink-secondary line-clamp-3">{post.caption}</p>
-                  <div className="flex items-center justify-between text-xs border-t border-line-soft pt-3">
-                    <span className="text-muted">{post.publishedLabel}</span>
                     <button
                       type="button"
-                      onClick={() => void onDeleteInstagramPost(post.id)}
-                      className="text-error hover:underline cursor-pointer"
+                      disabled={busy}
+                      onClick={() => void handleToggleFeatured(product)}
+                      className={`px-3 py-2 text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                        product.featured
+                          ? 'bg-primary text-on-primary hover:bg-primary-hover'
+                          : 'border border-line bg-card text-ink hover:bg-surface'
+                      }`}
                     >
-                      Eliminar
+                      {busy ? 'Guardando...' : product.featured ? 'Destacada' : 'Destacar'}
                     </button>
                   </div>
-                </div>
-              </div>
-            ))}
+                );
+              })}
+            </div>
           </div>
         </div>
       )}

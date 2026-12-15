@@ -568,6 +568,21 @@ export async function updateProductQuickStock(
   }
 }
 
+export async function updateProductFeatured(
+  productId: string,
+  featured: boolean,
+): Promise<void> {
+  const path = `products/${productId}`;
+  try {
+    await updateDoc(doc(db, 'products', productId), {
+      featured: Boolean(featured),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
 export async function updateProductVariantsAndStock(
   productId: string,
   variants: ProductVariant[],

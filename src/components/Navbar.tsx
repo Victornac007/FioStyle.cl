@@ -87,10 +87,10 @@ export function Navbar({
           </button>
           <button
             type="button"
-            onClick={() => handleSectionLink('#instagram')}
+            onClick={() => handleSectionLink('#mas-vendidos')}
             className="hover:text-ink transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            Instagram
+            Más vendidos
           </button>
           <button
             type="button"
@@ -183,10 +183,10 @@ export function Navbar({
           </button>
           <button
             type="button"
-            onClick={() => handleSectionLink('#instagram')}
+            onClick={() => handleSectionLink('#mas-vendidos')}
             className="text-left py-2 border-b border-line-soft"
           >
-            Instagram
+            Más vendidos
           </button>
           <button
             type="button"

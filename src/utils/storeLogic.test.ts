@@ -27,6 +27,7 @@ import {
   formatClpInputValue,
   formatWhatsAppDisplayNumber,
   generateRedemptionCode,
+  getBestSellerProducts,
   getCartItemKey,
   getCustomerTier,
   getEffectiveProductPriceRange,
@@ -1079,5 +1080,119 @@ test('garment size variants enforce explicit customer selection, disable out-of-
   assert.equal(withXl[withXl.length - 1].name, 'Talla XL');
   assert.equal(withXl[withXl.length - 1].stock, 3);
 });
+
+test('getBestSellerProducts ranks active in-stock garments by sales volume and featured priority', () => {
+  const catalog = SEED_PRODUCTS.map((p, idx) => ({
+    ...p,
+    active: idx !== 4, // deactivate 5th product to verify active filtering
+    featured: idx === 1 || idx === 3,
+    stock: idx === 0 ? 0 : p.stock,
+    variants:
+      idx === 0 && p.variants
+        ? p.variants.map((v) => ({ ...v, stock: 0 }))
+        : p.variants,
+  }));
+
+  // Without orders (guest view), in-stock featured garments lead and out-of-stock are demoted
+  const guestBest = getBestSellerProducts(catalog, [], 4);
+  assert.equal(guestBest.length, 4);
+  assert.equal(guestBest[0].rank, 1);
+  assert.equal(guestBest[0].product.id, catalog[1].id);
+  assert.equal(guestBest[1].product.id, catalog[3].id);
+  assert.equal(
+    guestBest.some((b) => b.product.id === catalog[4].id),
+    false,
+    'Inactive product must not appear in best sellers',
+  );
+  assert.equal(
+    guestBest.some((b) => b.product.id === catalog[0].id),
+    false,
+    'Out-of-stock item is excluded from top 4 when >=4 in-stock garments exist',
+  );
+  const fullRanked = getBestSellerProducts(catalog, [], catalog.length);
+  assert.equal(
+    fullRanked[fullRanked.length - 1].product.id,
+    catalog[0].id,
+    'Out-of-stock item is demoted behind all in-stock items',
+  );
+
+  // With confirmed orders and one cancelled order, non-cancelled sales lead the ranking
+  const ordersForRanking: Order[] = [
+    {
+      id: 'ord-r1',
+      orderNumber: 'FIO-9001',
+      userId: 'u1',
+      customerName: 'Camila',
+      customerPhone: '+56911112222',
+      customerEmail: 'c@test.cl',
+      items: [
+        {
+          productId: catalog[2].id,
+          title: catalog[2].title,
+          sku: catalog[2].sku,
+          priceClp: catalog[2].priceClp,
+          quantity: 4,
+        },
+        {
+          productId: catalog[3].id,
+          title: catalog[3].title,
+          sku: catalog[3].sku,
+          priceClp: catalog[3].priceClp,
+          quantity: 2,
+        },
+      ],
+      subtotalClp: 50000,
+      discountClp: 0,
+      totalClp: 50000,
+      paymentMethod: 'transferencia',
+      metroStation: '',
+      deliveryDate: '',
+      deliveryTime: '',
+      deliveryNotes: '',
+      exactPayment: true,
+      cashBillAmountClp: 0,
+      changeDueClp: 0,
+      status: 'confirmado',
+    },
+    {
+      id: 'ord-r2',
+      orderNumber: 'FIO-9002',
+      userId: 'u2',
+      customerName: 'Valentina',
+      customerPhone: '+56933334444',
+      customerEmail: 'v@test.cl',
+      items: [
+        {
+          productId: catalog[1].id,
+          title: catalog[1].title,
+          sku: catalog[1].sku,
+          priceClp: catalog[1].priceClp,
+          quantity: 10,
+        },
+      ],
+      subtotalClp: 90000,
+      discountClp: 0,
+      totalClp: 90000,
+      paymentMethod: 'transferencia',
+      metroStation: '',
+      deliveryDate: '',
+      deliveryTime: '',
+      deliveryNotes: '',
+      exactPayment: true,
+      cashBillAmountClp: 0,
+      changeDueClp: 0,
+      status: 'cancelado',
+    },
+  ];
+
+  const ranked = getBestSellerProducts(catalog, ordersForRanking, 4);
+  assert.equal(ranked[0].product.id, catalog[2].id);
+  assert.equal(ranked[0].unitsSold, 4);
+  assert.equal(ranked[1].product.id, catalog[3].id);
+  assert.equal(ranked[1].unitsSold, 2);
+  assert.equal(ranked[2].product.id, catalog[1].id);
+  assert.equal(ranked[2].unitsSold, 0);
+});
+
 
 
