@@ -30,6 +30,7 @@ import {
   resolveExplicitlySelectedVariant,
   resolveMetroDeliveryFeeClp,
 } from '../utils/storeLogic';
+import { BestSellersShowcase } from './BestSellersShowcase';
 import { SafeImage } from './SafeImage';
 
 interface StorefrontViewProps {
@@ -869,124 +870,12 @@ export function StorefrontView({
         )}
       </section>
 
-      {/* 3. High-Resolution Best Sellers Exhibition */}
-      <section
-        id="mas-vendidos"
-        data-testid="best-sellers-section"
-        className="scroll-mt-16 bg-card border-y border-line transition-colors duration-200"
-      >
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 lg:py-20">
-          <motion.div
-            initial={{ opacity: 0, y: 14 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true, amount: 0.25 }}
-            transition={{ duration: 0.45, ease: EDITORIAL_EASE }}
-            className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-10"
-          >
-            <div>
-              <p className="text-xs font-medium text-accent-ink mb-2">
-                Exposición destacada · Favoritas de {storeConfig.storeName}
-              </p>
-              <h2 className="font-serif text-3xl sm:text-4xl font-medium text-ink">
-                Lo más vendido
-              </h2>
-            </div>
-
-            <a
-              href="#catalogo"
-              className="inline-flex items-center gap-1.5 text-sm font-medium text-accent-ink hover:text-ink hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
-            >
-              <span>Ver colección completa</span>
-              <ArrowRight className="w-4 h-4" />
-            </a>
-          </motion.div>
-
-          {bestSellers.length === 0 ? (
-            <div className="bg-canvas border border-line p-10 text-center text-sm text-muted">
-              Pronto verás aquí las prendas más elegidas de nuestra colección.
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-              {bestSellers.map(({ product, rank, unitsSold }) => {
-                const effectiveStock = getEffectiveProductStock(product);
-                const isOutOfStock = effectiveStock <= 0;
-                const sizeVariants = getProductSizeVariants(product);
-                const priceRange = getEffectiveProductPriceRange(product);
-                const availableSizeLabels = sizeVariants
-                  .filter((v) => v.stock > 0)
-                  .map((v) => v.name.replace(/^Talla\s+/i, ''));
-
-                return (
-                  <article
-                    key={product.id}
-                    data-testid={`best-seller-card-${rank}`}
-                    className="bg-canvas border border-line flex flex-col justify-between group"
-                  >
-                    <div>
-                      <button
-                        type="button"
-                        onClick={() => onSelectProduct(product)}
-                        aria-label={`Ver prenda top ${rank}: ${product.title}`}
-                        className="block w-full aspect-[3/4] overflow-hidden bg-surface cursor-pointer"
-                      >
-                        <SafeImage
-                          src={product.images[0]}
-                          alt={product.title}
-                          fallbackTitle={product.title}
-                          className="w-full h-full object-cover object-top transition-transform duration-500 ease-out group-hover:scale-[1.04]"
-                        />
-                      </button>
-
-                      <div className="p-4 space-y-2">
-                        <div className="flex items-center justify-between gap-2 text-xs text-muted">
-                          <span>
-                            <strong className="font-mono text-accent-ink">N° 0{rank}</strong> ·{' '}
-                            {product.category}
-                          </span>
-                          <span className="font-mono tabular-nums">
-                            {unitsSold > 0
-                              ? `${unitsSold} vendidas`
-                              : isOutOfStock
-                                ? 'Agotada'
-                                : `${effectiveStock} disp.`}
-                          </span>
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => onSelectProduct(product)}
-                          className="text-left font-serif text-xl font-medium text-ink leading-snug line-clamp-2 hover:text-accent-ink transition-colors cursor-pointer"
-                        >
-                          {product.title}
-                        </button>
-
-                        <p className="text-xs text-muted line-clamp-1">
-                          {availableSizeLabels.length > 0
-                            ? `Tallas disp.: ${availableSizeLabels.join(' · ')}`
-                            : 'Sin tallas disponibles por ahora'}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="px-4 py-3 border-t border-line-soft flex items-center justify-between gap-3 bg-card">
-                      <span className="font-mono text-base font-medium text-ink tabular-nums">
-                        {formatClp(priceRange.minPriceClp)}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => onSelectProduct(product)}
-                        className="px-3.5 py-2 bg-primary text-on-primary text-xs font-medium hover:bg-primary-hover transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                      >
-                        {isOutOfStock ? 'Ver prenda' : 'Elegir talla'}
-                      </button>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      </section>
+      {/* 3. High-Resolution Best Sellers Mobile-Adapted Vitrine */}
+      <BestSellersShowcase
+        storeName={storeConfig.storeName}
+        bestSellers={bestSellers}
+        onSelectProduct={(product) => onSelectProduct(product)}
+      />
 
       {/* 4. Club FioStyle — Editable Rewards & Benefits + Guarantees & Returns */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 lg:py-20 space-y-20">

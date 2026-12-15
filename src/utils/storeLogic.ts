@@ -1415,3 +1415,18 @@ export function getBestSellerProducts(
       unitsSold: entry.unitsSold,
     }));
 }
+
+export function resolveBestSellerCardImage(
+  product: Pick<Product, 'images'>,
+  isSpotlighted: boolean,
+): string {
+  const validImages = (product.images ?? []).filter(
+    (img) => typeof img === 'string' && img.trim().length > 0,
+  );
+  if (validImages.length === 0) return '';
+  if (isSpotlighted && validImages.length > 1) {
+    return validImages[1];
+  }
+  return validImages[0];
+}
+

@@ -49,6 +49,7 @@ import {
   partitionCustomerOrders,
   parseClpInput,
   resolveActiveWhatsAppRoute,
+  resolveBestSellerCardImage,
   resolveCatalogViewMode,
   resolveEffectiveWhatsAppNumber,
   resolveExplicitlySelectedVariant,
@@ -1192,6 +1193,21 @@ test('getBestSellerProducts ranks active in-stock garments by sales volume and f
   assert.equal(ranked[1].unitsSold, 2);
   assert.equal(ranked[2].product.id, catalog[1].id);
   assert.equal(ranked[2].unitsSold, 0);
+
+  // Best-seller spotlight image helper uses alternate angle when spotlighted and available
+  assert.equal(
+    resolveBestSellerCardImage({ images: ['img-front.jpg', 'img-worn.jpg'] }, false),
+    'img-front.jpg',
+  );
+  assert.equal(
+    resolveBestSellerCardImage({ images: ['img-front.jpg', 'img-worn.jpg'] }, true),
+    'img-worn.jpg',
+  );
+  assert.equal(
+    resolveBestSellerCardImage({ images: ['img-only.jpg'] }, true),
+    'img-only.jpg',
+  );
+  assert.equal(resolveBestSellerCardImage({ images: [] }, true), '');
 });
 
 
