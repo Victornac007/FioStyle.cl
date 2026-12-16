@@ -31,6 +31,7 @@ import {
   resolveMetroDeliveryFeeClp,
 } from '../utils/storeLogic';
 import { BestSellersShowcase } from './BestSellersShowcase';
+import { PWAInstallButton } from './PWAInstallButton';
 import { SafeImage } from './SafeImage';
 
 interface StorefrontViewProps {
@@ -1061,6 +1062,7 @@ export function StorefrontView({
             >
               Mi cuenta
             </button>
+            <PWAInstallButton variant="footer" />
           </div>
         </div>
       </footer>

@@ -3,6 +3,7 @@ import { motion } from 'motion/react';
 import { Menu, Moon, ShoppingBag, Sun, X } from 'lucide-react';
 import { FIOSTYLE_ASSETS } from '../data/seedData';
 import type { ColorMode } from '../data/themes';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface NavbarProps {
   storeName: string;
@@ -145,6 +146,8 @@ export function Navbar({
             </span>
           </button>
 
+          <PWAInstallButton variant="nav" className="hidden sm:inline-flex" />
+
           <button
             type="button"
             onClick={onOpenCart}
@@ -248,6 +251,10 @@ export function Navbar({
               )}
             </span>
           </button>
+
+          <div className="pt-1">
+            <PWAInstallButton variant="drawer" />
+          </div>
         </nav>
       )}
     </motion.header>

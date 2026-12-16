@@ -6,6 +6,7 @@ import { CartDrawer } from './components/CartDrawer';
 import { CustomerProfileView } from './components/CustomerProfileView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Navbar } from './components/Navbar';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { ProductDetailModal } from './components/ProductDetailModal';
 import { StorefrontView } from './components/StorefrontView';
 import { AdminDashboard } from './components/admin/AdminDashboard';
@@ -1096,6 +1097,9 @@ function StoreApp() {
           }}
           onOpenAdminPanel={() => setActiveView('admin')}
         />
+
+        {/* Offline connectivity indicator */}
+        <OfflineIndicator />
 
         {/* Quiet Bottom Toast Notification */}
         {toastMessage && (

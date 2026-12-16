@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="fsBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#3B2416"/>
+      <stop offset="100%" stop-color="#23140C"/>
+    </linearGradient>
+    <linearGradient id="goldAccent" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#E5D3B8"/>
+      <stop offset="100%" stop-color="#C5A880"/>
+    </linearGradient>
+  </defs>
+  <!-- Background with subtle luxury rounded corners -->
+  <rect width="512" height="512" rx="108" fill="url(#fsBg)"/>
+  <!-- Circular fine jewelry ring -->
+  <circle cx="256" cy="256" r="212" fill="none" stroke="url(#goldAccent)" stroke-width="3" stroke-opacity="0.35"/>
+  <circle cx="256" cy="256" r="202" fill="none" stroke="url(#goldAccent)" stroke-width="1.5" stroke-opacity="0.5"/>
+  <!-- Editorial Monogram FS -->
+  <g id="monogram" text-anchor="middle" dominant-baseline="central">
+    <!-- Capital F -->
+    <text x="212" y="246" font-family="'Cormorant Garamond', 'Didot', 'Bodoni MT', 'Cinzel', serif" font-size="220" font-weight="600" font-style="italic" fill="url(#goldAccent)" letter-spacing="-6">F</text>
+    <!-- Interlocking S -->
+    <text x="290" y="278" font-family="'Cormorant Garamond', 'Didot', 'Bodoni MT', 'Cinzel', serif" font-size="210" font-weight="400" font-style="italic" fill="#FAF6F0" fill-opacity="0.95" letter-spacing="-4">S</text>
+  </g>
+  <!-- Brand baseline -->
+  <text x="256" y="412" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif" font-size="34" font-weight="600" fill="url(#goldAccent)" letter-spacing="8" text-anchor="middle">FIOSTYLE</text>
+  <text x="256" y="442" font-family="'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif" font-size="16" font-weight="500" fill="#E5D3B8" fill-opacity="0.75" letter-spacing="5" text-anchor="middle">SANTIAGO</text>
+</svg>
